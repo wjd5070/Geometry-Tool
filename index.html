@@ -963,6 +963,32 @@
         showHint: true,
         kind: 'exterior'
       }));
+      // Split corresponding angle when a parallel line is also active at this vertex
+      if (state.parallelOn[i]) {
+        const qIdx = (i + 1) % 3;
+        const rIdx = (i + 2) % 3;
+        const Q = P[qIdx], R = P[rIdx];
+        const bdx = R.x - Q.x, bdy = R.y - Q.y;
+        const blen = Math.hypot(bdx, bdy);
+        if (blen > 2) {
+          const bux = bdx / blen, buy = bdy / blen;
+          const parRay = flip === 0
+            ? { x: V.x - bux * 140, y: V.y - buy * 140 }
+            : { x: V.x + bux * 140, y: V.y + buy * 140 };
+          const corrIdx = flip === 0 ? rIdx : qIdx;
+          addSlot(makeSlot(`ext:${i}:corr`, V, rayEnd, parRay, IDENTITY[corrIdx], {
+            displayDeg: displayDegs[corrIdx],
+            radius: 30,
+            innerR: 9,
+            maxR: 48,
+            fontSize: 11.5,
+            labelOffset: 17,
+            isDashedArc: true,
+            showHint: true,
+            kind: 'exterior'
+          }));
+        }
+      }
     }
 
     // 6. Extended Sides (standalone transversal exterior angles at endpoints)
