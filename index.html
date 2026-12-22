@@ -987,6 +987,32 @@
             showHint: true,
             kind: 'exterior'
           }));
+          // Color-coded corresponding angle (matches C or B) when Parallel is also active
+      if (state.parallelOn[i]) {
+        const qIdx = (i + 1) % 3;
+        const rIdx = (i + 2) % 3;
+        const Q = P[qIdx], R = P[rIdx];
+        const bdx = R.x - Q.x, bdy = R.y - Q.y;
+        const blen = Math.hypot(bdx, bdy);
+        if (blen > 2) {
+          const bux = bdx / blen, buy = bdy / blen;
+          const parRay = flip === 0
+            ? { x: V.x - bux * 140, y: V.y - buy * 140 }
+            : { x: V.x + bux * 140, y: V.y + buy * 140 };
+          const corrIdx = flip === 0 ? rIdx : qIdx;
+          addSlot(makeSlot(`ext:${i}:corr`, V, rayEnd, parRay, IDENTITY[corrIdx], {
+            displayDeg: displayDegs[corrIdx],
+            radius: 30,
+            innerR: 9,
+            maxR: 48,
+            fontSize: 11.5,
+            labelOffset: 17,
+            isDashedArc: true,
+            showHint: true,
+            kind: 'exterior'
+          }));
+        }
+      }
         }
       }
     }
@@ -1715,26 +1741,32 @@
     syncFooterUI();
   }
 
-  function toggleParallelAt(i) {
+
+ function toggleParallelAt(i) {
     state.parallelOn[i] = !state.parallelOn[i];
+    if (state.parallelOn[i] && state.exteriorOn[i]) {
+      state.activeAngles.delete(`ext:${i}`);
+      state.activeAngles.add(`ext:${i}:corr`);
+      state.activeAngles.add(state.exteriorFlip[i] === 0 ? `par:${i}:alt1` : `par:${i}:alt2`);
+    } else if (!state.parallelOn[i]) {
+      state.activeAngles.delete(`ext:${i}:corr`);
+    }
     syncFooterUI();
   }
 
   function toggleExteriorAt(i) {
     const turningOn = !state.exteriorOn[i];
     state.exteriorOn[i] = turningOn;
-    if (turningOn) state.activeAngles.add(`ext:${i}`);
-    else state.activeAngles.delete(`ext:${i}`);
-    syncFooterUI();
-  }
-
-  function toggleAllCenterAngles() {
-    if (!lastScene || lastScene.activeBisCount < 2) return;
-    const ctrSlots = lastScene.slots.filter(s => s.kind === 'center');
-    const allOn = ctrSlots.every(s => state.activeAngles.has(s.id));
-    for (const s of ctrSlots) {
-      if (allOn) state.activeAngles.delete(s.id);
-      else state.activeAngles.add(s.id);
+    if (turningOn) {
+      if (state.parallelOn[i]) {
+        state.activeAngles.add(`ext:${i}:corr`);
+        state.activeAngles.add(state.exteriorFlip[i] === 0 ? `par:${i}:alt1` : `par:${i}:alt2`);
+      } else {
+        state.activeAngles.add(`ext:${i}`);
+      }
+    } else {
+      state.activeAngles.delete(`ext:${i}`);
+      state.activeAngles.delete(`ext:${i}:corr`);
     }
     syncFooterUI();
   }
