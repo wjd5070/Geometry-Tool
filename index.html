@@ -385,6 +385,23 @@
   }
   .btn-secondary:hover { color: var(--text); background: var(--surface-hover); border-color: var(--border-strong); }
 
+  /* Contextual Pairs Placement Bar (visible only on Pairs tab) */
+  .pairs-bar {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 6px 10px;
+    background: #0f1520;
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .pairs-bar.open { display: flex; }
+  .p-div { width: 1px; height: 18px; background: var(--border); margin: 0 3px; }
+  .pair-opts { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .p-lbl { font-size: 11px; color: #64748b; font-weight: 500; margin-right: 2px; }
+
   /* Minimal Slim Footer Bar */
   .footer-bar {
     height: 40px;
@@ -429,6 +446,7 @@
 <div class="topbar">
   <div class="tabs">
     <button class="tab active" data-tab="triangles">Triangles</button>
+    <button class="tab" data-tab="pairs">Pairs</button>
     <button class="tab" data-tab="quadrilaterals">Quadrilaterals</button>
     <button class="tab" data-tab="polygons">Polygons</button>
   </div>
@@ -488,6 +506,16 @@
   </aside>
 </div>
 
+<!-- Contextual Pairs Bar -->
+<div class="pairs-bar" id="pairsBar">
+  <button class="pill active" data-pmode="fold">Fold</button>
+  <button class="pill" data-pmode="flip180">180° Flip</button>
+  <button class="pill" data-pmode="bowtie">Bowtie</button>
+  <button class="pill" data-pmode="sidebyside">Side-by-Side</button>
+  <div class="p-div"></div>
+  <span class="pair-opts" id="pairOptions"></span>
+</div>
+
 <!-- Bare-Essentials Bottom Bar -->
 <div class="footer-bar" id="triangleFooter">
   <button class="pill active" id="toggleStrain">Strain</button>
@@ -514,6 +542,8 @@
   const inputError = document.getElementById('inputError');
   const showAllBtn = document.getElementById('showAllBtn');
   const clearExtrasBtn = document.getElementById('clearExtrasBtn');
+  const pairsBar = document.getElementById('pairsBar');
+  const pairOptions = document.getElementById('pairOptions');
 
   const IDENTITY = [
     { name: 'A', stroke: '#f59e0b', text: '#fbbf24', tint: 'rgba(245, 158, 11, 0.11)' },
@@ -525,6 +555,7 @@
 
   const SIDE_NAMES = ['BC', 'CA', 'AB'];
   const SIDE_ENDPOINTS = [[1, 2], [2, 0], [0, 1]]; // side i is opposite vertex i
+  const TWIN_NAMES = ["A'", "B'", "C'"];
 
   const INPUT_SCHEMAS = {
     SSS: [
@@ -557,6 +588,14 @@
     inputMode: 'SSS',
     pxPerUnit: 20,
 
+    // Congruent Pairs state
+    pairOn: false,
+    pairMode: 'fold', // 'fold' | 'flip180' | 'bowtie' | 'sidebyside'
+    pairSide: 0,      // 0: BC, 1: CA, 2: AB
+    pairVertex: 0,    // 0: A, 1: B, 2: C
+    pairSBFlip: false,
+    pairSBRot: 0,
+
     // Modular per-vertex additions
     bisectorOn: [false, false, false],
     parallelOn: [false, false, false],
@@ -584,7 +623,7 @@
   let initialized = false;
   let pts = [{ x: 360, y: 90 }, { x: 230, y: 330 }, { x: 490, y: 330 }];
 
-  // Baseline snapshot stores geometry directly so even newly added bisectors/parallels compare accurately!
+  // Baseline snapshot stores geometry directly so even newly added features compare accurately
   let baselinePts = null;
   let baselinePxPerUnit = 20;
 
@@ -593,8 +632,10 @@
   let dispSideStrain = [0, 0, 0];
   let dispBisStrain = [0, 0, 0];
 
-  // Cached scene for hit-testing & rendering
+  // Cached scenes for hit-testing & rendering
   let lastScene = null;
+  let lastPts2 = null;
+  let lastScene2 = null;
 
   // Pointer & double-click tracking
   let pointerDownPos = null;
@@ -652,7 +693,119 @@
     return `rgb(${Math.round(rgb1[0] + (rgb2[0]-rgb1[0])*k)},${Math.round(rgb1[1] + (rgb2[1]-rgb1[1])*k)},${Math.round(rgb1[2] + (rgb2[2]-rgb1[2])*k)})`;
   }
 
-  // Core geometry calculator (works identically on live pts AND baselinePts)
+  // Congruent Pairs Geometry Helpers
+  function computePairPts(P) {
+    if (state.pairMode === 'fold') {
+      const [u1, u2] = SIDE_ENDPOINTS[state.pairSide];
+      const A1 = P[u1], A2 = P[u2];
+      const dx = A2.x - A1.x, dy = A2.y - A1.y;
+      const lenSq = dx * dx + dy * dy || 1;
+      return P.map(p => {
+        const t = ((p.x - A1.x) * dx + (p.y - A1.y) * dy) / lenSq;
+        const hx = A1.x + t * dx, hy = A1.y + t * dy;
+        return { x: 2 * hx - p.x, y: 2 * hy - p.y };
+      });
+    }
+    if (state.pairMode === 'flip180') {
+      const [u1, u2] = SIDE_ENDPOINTS[state.pairSide];
+      const mx = (P[u1].x + P[u2].x) / 2;
+      const my = (P[u1].y + P[u2].y) / 2;
+      return P.map(p => ({ x: 2 * mx - p.x, y: 2 * my - p.y }));
+    }
+    if (state.pairMode === 'bowtie') {
+      const O = P[state.pairVertex];
+      return P.map(p => ({ x: 2 * O.x - p.x, y: 2 * O.y - p.y }));
+    }
+    // Side-by-Side
+    const cx = (P[0].x + P[1].x + P[2].x) / 3;
+    const cy = (P[0].y + P[1].y + P[2].y) / 3;
+    const rad = state.pairSBRot * Math.PI / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const rot = P.map(p => {
+      let lx = p.x - cx, ly = p.y - cy;
+      if (state.pairSBFlip) lx = -lx;
+      return { x: lx * cos - ly * sin, y: lx * sin + ly * cos };
+    });
+    const maxX1 = Math.max(P[0].x, P[1].x, P[2].x);
+    const minX2 = Math.min(rot[0].x, rot[1].x, rot[2].x);
+    const gap = Math.min(64, Math.max(36, W * 0.08));
+    const shiftX = maxX1 + gap - minX2;
+    return rot.map(p => ({ x: p.x + shiftX, y: p.y + cy }));
+  }
+
+  function fitPairInView() {
+    if (!pts || pts.length < 3) return;
+    const P2 = computePairPts(pts);
+    const all = [...pts, ...P2];
+    const minX = Math.min(...all.map(p => p.x));
+    const maxX = Math.max(...all.map(p => p.x));
+    const minY = Math.min(...all.map(p => p.y));
+    const maxY = Math.max(...all.map(p => p.y));
+    const bw = Math.max(maxX - minX, 1);
+    const bh = Math.max(maxY - minY, 1);
+    const availW = Math.max(120, W - 110);
+    const availH = Math.max(120, H - 96);
+    const k = (bw > availW || bh > availH) ? Math.min(availW / bw, availH / bh) : 1;
+    const bcx = (minX + maxX) / 2;
+    const bcy = (minY + maxY) / 2;
+    const dx = W / 2 - bcx * k;
+    const dy = H / 2 - bcy * k;
+    pts = pts.map(p => ({ x: p.x * k + dx, y: p.y * k + dy }));
+    state.pxPerUnit *= k;
+  }
+
+  function drawTwinTriangle(pts2, scene2) {
+    const sharedSide = (state.pairMode === 'fold' || state.pairMode === 'flip180') ? state.pairSide : -1;
+    if (sharedSide !== -1) {
+      for (const lbl of scene2.lengthLabels) {
+        if (lbl.kind === 'side' && lbl.index === sharedSide) lbl.visible = false;
+      }
+    }
+    const overlapV = pts2.map(p2 => pts.some(p1 => dist(p1, p2) < 12));
+    const origPts = pts;
+    const origNames = IDENTITY.map(id => id.name);
+    const origDrag = state.dragIndex;
+
+    pts = pts2;
+    state.dragIndex = -1;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[1].x, pts[1].y);
+    ctx.lineTo(pts[2].x, pts[2].y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.06)';
+    ctx.fill();
+    ctx.restore();
+
+    drawExtendedSidesLayer();
+    drawParallelTracksLayer();
+    drawExteriorRaysLayer();
+
+    for (const slot of scene2.slots) {
+      const isAct = state.activeAngles.has(slot.id);
+      const isHov = state.hover && state.hover.type === 'angle' && state.hover.id === slot.id;
+      drawSlotWedge(slot, isAct, isHov);
+    }
+
+    drawBisectorsLinesLayer(scene2);
+    for (let s = 0; s < 3; s++) {
+      if (s !== sharedSide) drawSide(s);
+    }
+    drawLengthLabelsLayer(scene2);
+
+    for (let i = 0; i < 3; i++) IDENTITY[i].name = TWIN_NAMES[i];
+    for (let i = 0; i < 3; i++) {
+      if (!overlapV[i]) drawVertex(i);
+    }
+    for (let i = 0; i < 3; i++) IDENTITY[i].name = origNames[i];
+
+    pts = origPts;
+    state.dragIndex = origDrag;
+  }
+
+  // Core geometry calculator (works identically on live pts, twin pts, AND baselinePts)
   function buildGeometry(P, pxScale) {
     const [A, B, C] = P;
     const aPx = dist(B, C); // side 0 (BC)
@@ -693,7 +846,6 @@
     const slotMap = new Map();
 
     function addSlot(slot) {
-      // Geometric deduplication so combined parallels + extensions never stack duplicate wedges
       const absD = Math.abs(slot.diff);
       if (absD < 0.02 || absD > Math.PI - 0.01) return;
       const mid = normAngle(slot.t1 + slot.diff / 2);
@@ -755,7 +907,6 @@
       } else {
         const foot = feet[i];
         const halfText = (degs[i] / 2).toFixed(1);
-        // Staggered radii so the two split halves separate cleanly
         addSlot(makeSlot(`half:${i}:0`, V, p1, foot, IDENTITY[i], {
           displayDeg: halfText,
           radius: 33,
@@ -858,7 +1009,7 @@
       const pLeft = { x: V.x - ux * 140, y: V.y - uy * 140 };
       const pRight = { x: V.x + ux * 140, y: V.y + uy * 140 };
 
-      // Alternate interior angles at V (staggered radii, matching opposite corner identity colors)
+      // Alternate interior angles at V
       addSlot(makeSlot(`par:${i}:alt1`, V, pLeft, Q, IDENTITY[qIdx], {
         displayDeg: displayDegs[qIdx],
         radius: 31, innerR: 9, maxR: dist(V, Q) * 0.45, isDashedArc: true, showHint: true, kind: 'parallel'
@@ -874,7 +1025,6 @@
       const qOpp = { x: 2 * V.x - Q.x, y: 2 * V.y - Q.y };
       const rOpp = { x: 2 * V.x - R.x, y: 2 * V.y - R.y };
 
-      // Upper angles above parallel line at V when legs are extended as transversals
       if (ext1 && !ext2) {
         addSlot(makeSlot(`par:${i}:up1v`, V, pRight, qOpp, IDENTITY[qIdx], {
           displayDeg: displayDegs[qIdx],
@@ -963,7 +1113,8 @@
         showHint: true,
         kind: 'exterior'
       }));
-      // Split corresponding angle when a parallel line is also active at this vertex
+
+      // Color-coded corresponding angle (matches C or B) when Parallel is also active
       if (state.parallelOn[i]) {
         const qIdx = (i + 1) % 3;
         const rIdx = (i + 2) % 3;
@@ -987,32 +1138,6 @@
             showHint: true,
             kind: 'exterior'
           }));
-          // Color-coded corresponding angle (matches C or B) when Parallel is also active
-      if (state.parallelOn[i]) {
-        const qIdx = (i + 1) % 3;
-        const rIdx = (i + 2) % 3;
-        const Q = P[qIdx], R = P[rIdx];
-        const bdx = R.x - Q.x, bdy = R.y - Q.y;
-        const blen = Math.hypot(bdx, bdy);
-        if (blen > 2) {
-          const bux = bdx / blen, buy = bdy / blen;
-          const parRay = flip === 0
-            ? { x: V.x - bux * 140, y: V.y - buy * 140 }
-            : { x: V.x + bux * 140, y: V.y + buy * 140 };
-          const corrIdx = flip === 0 ? rIdx : qIdx;
-          addSlot(makeSlot(`ext:${i}:corr`, V, rayEnd, parRay, IDENTITY[corrIdx], {
-            displayDeg: displayDegs[corrIdx],
-            radius: 30,
-            innerR: 9,
-            maxR: 48,
-            fontSize: 11.5,
-            labelOffset: 17,
-            isDashedArc: true,
-            showHint: true,
-            kind: 'exterior'
-          }));
-        }
-      }
         }
       }
     }
@@ -1061,7 +1186,6 @@
     for (let i = 0; i < 3; i++) {
       if (!state.bisectorOn[i]) continue;
       const V = P[i], foot = feet[i];
-      // Place bisector length label ~36% from vertex (away from incenter F)
       const lx = V.x + (foot.x - V.x) * 0.34;
       const ly = V.y + (foot.y - V.y) * 0.34;
       const dx = foot.x - V.x, dy = foot.y - V.y;
@@ -1167,6 +1291,7 @@
     dispAngleStrain.clear();
     dispSideStrain = [0, 0, 0];
     dispBisStrain = [0, 0, 0];
+    if (state.pairOn) fitPairInView();
     snapshotBaseline(false);
     if (state.drawerOpen) populateDrawerFromCurrent();
   }
@@ -1237,7 +1362,7 @@
     ctx.restore();
   }
 
-  // Annular Wedge with Dark Separation Gaps (prevents adjacent glows from blurring together)
+  // Annular Wedge with Dark Separation Gaps
   function drawSlotWedge(slot, isActive, isHovered) {
     const { vertex, t1, diff, identity, radius, innerR, maxR, displayDeg, fontSize, labelOffset, isDashedArc, showHint } = slot;
     const absDiff = Math.abs(diff);
@@ -1246,12 +1371,10 @@
 
     const sign = diff >= 0 ? 1 : -1;
     const ccw = diff < 0;
-    // Trim angular gap from both edges so adjacent wedges always show crisp dark separation
     const gap = Math.min(0.036, absDiff * 0.14);
     const aStart = t1 + sign * gap;
     const aEnd = t1 + diff - sign * gap;
 
-    // Inactive angle slot: show crisp ghost on hover, or ultra-subtle clickable arc hint for modular features
     if (!isActive) {
       if (isHovered) {
         ctx.save();
@@ -1284,7 +1407,7 @@
     const s = state.showStrain ? (dispAngleStrain.get(slot.id) || 0) : 0;
     const intensity = Math.abs(s);
 
-    // 1. Annular Strain Fill (clean cutout at center + dark edge gaps)
+    // 1. Annular Strain Fill
     ctx.save();
     ctx.beginPath();
     ctx.arc(vertex.x, vertex.y, r, aStart, aEnd, ccw);
@@ -1347,7 +1470,6 @@
   }
 
   function drawExtendedSidesLayer() {
-    // Crisp solid transversal extensions (visually distinct from dashed parallel tracks)
     for (let s = 0; s < 3; s++) {
       if (!state.sideExtended[s]) continue;
       const [u1, u2] = SIDE_ENDPOINTS[s];
@@ -1374,11 +1496,9 @@
       const trackColor = 'rgba(203, 213, 225, 0.68)';
       const chevColor = '#e2e8f0';
 
-      // Track 1: Extended opposite side QR
       drawOutwardExtensions(Q, R, ux, uy, trackColor, 1.65, [8, 5]);
       drawDoubleChevron(R.x + ux * 42, R.y + uy * 42, ux, uy, chevColor);
 
-      // Track 2: Matched parallel line through V
       drawLineSeg(V.x - ux * ext, V.y - uy * ext, V.x + ux * ext, V.y + uy * ext, trackColor, 1.65, [8, 5]);
       drawDoubleChevron(V.x + ux * 78, V.y + uy * 78, ux, uy, chevColor);
     }
@@ -1444,14 +1564,12 @@
       ctx.stroke();
       ctx.restore();
 
-      // Foot marker dot
       ctx.beginPath();
       ctx.arc(foot.x, foot.y, 3, 0, Math.PI * 2);
       ctx.fillStyle = '#94a3b8';
       ctx.fill();
     }
 
-    // Incenter F dot (clickable to toggle all center angles!)
     if (scene.activeBisCount >= 2) {
       const F = scene.F;
       const isHov = state.hover && state.hover.type === 'incenter';
@@ -1621,7 +1739,7 @@
     lastScene = scene;
     updateStrain(scene);
 
-    // Subtle interior fill
+    // Subtle interior fill for Triangle 1
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
@@ -1632,11 +1750,19 @@
     ctx.fill();
     ctx.restore();
 
+    if (state.pairOn) {
+      lastPts2 = computePairPts(pts);
+      lastScene2 = buildGeometry(lastPts2, state.pxPerUnit);
+      drawTwinTriangle(lastPts2, lastScene2);
+    } else {
+      lastPts2 = null;
+      lastScene2 = null;
+    }
+
     drawExtendedSidesLayer();
     drawParallelTracksLayer();
     drawExteriorRaysLayer();
 
-    // Draw all angle slots (inactive hints + active bold wedges)
     for (const slot of scene.slots) {
       const isAct = state.activeAngles.has(slot.id);
       const isHov = state.hover && state.hover.type === 'angle' && state.hover.id === slot.id;
@@ -1652,11 +1778,11 @@
     requestAnimationFrame(render);
   }
 
-  // Non-overlapping Hit-Testing
+  // Non-overlapping Hit-Testing (checks Triangle 1, then Triangle 2 in Pairs mode)
   function hitTest(pos) {
     if (!lastScene) return null;
 
-    // 1. Vertices (top priority for drag & corner menu)
+    // 1. Vertices
     let bestV = -1, bestVD = 16;
     for (let i = 0; i < 3; i++) {
       const d = dist(pos, pts[i]);
@@ -1664,12 +1790,12 @@
     }
     if (bestV !== -1) return { type: 'vertex', index: bestV };
 
-    // 2. Incenter F dot (when 2+ bisectors active)
+    // 2. Incenter F dot
     if (lastScene.activeBisCount >= 2 && dist(pos, lastScene.F) <= 11) {
       return { type: 'incenter' };
     }
 
-    // 3. Visible Length Labels (direct click to hide)
+    // 3. Visible Length Labels
     for (const lbl of lastScene.lengthLabels) {
       if (!lbl.visible) continue;
       if (Math.abs(pos.x - lbl.x) <= 22 && Math.abs(pos.y - lbl.y) <= 11) {
@@ -1677,7 +1803,7 @@
       }
     }
 
-    // 4. All Available Angle Slots (interior, half, center F, foot, parallel/transversal, exterior)
+    // 4. All Available Angle Slots
     let bestSlot = null, bestScore = Infinity;
     for (const slot of lastScene.slots) {
       const d = dist(pos, slot.vertex);
@@ -1688,14 +1814,13 @@
 
       const ang = Math.atan2(pos.y - slot.vertex.y, pos.x - slot.vertex.x);
       if (isAngleInSector(ang, slot.t1, slot.diff, 0.025)) {
-        // Prefer slot whose outer radius is closest to cursor distance (handles staggered radii accurately)
         const score = Math.abs(d - r * 0.78);
         if (score < bestScore) { bestScore = score; bestSlot = slot; }
       }
     }
     if (bestSlot) return { type: 'angle', id: bestSlot.id, slot: bestSlot };
 
-    // 5. Triangle Sides (middle section, clear of vertex zones)
+    // 5. Triangle Sides
     let bestS = -1, bestSD = 10;
     for (let s = 0; s < 3; s++) {
       const [u1, u2] = SIDE_ENDPOINTS[s];
@@ -1706,7 +1831,7 @@
     }
     if (bestS !== -1) return { type: 'side', index: bestS };
 
-    // 6. Active Bisector Lines (middle section, clear of vertex, F, and foot)
+    // 6. Active Bisector Lines
     let bestB = -1, bestBD = 9;
     for (let i = 0; i < 3; i++) {
       if (!state.bisectorOn[i]) continue;
@@ -1717,6 +1842,17 @@
       if (info.d < bestBD) { bestBD = info.d; bestB = i; }
     }
     if (bestB !== -1) return { type: 'bisector', index: bestB };
+
+    // 7. Twin Triangle (auto-mirrored clicking in Pairs mode)
+    if (state.pairOn && lastPts2 && lastScene2 && !hitTest._inTwin) {
+      hitTest._inTwin = true;
+      const origPts = pts, origScene = lastScene;
+      pts = lastPts2; lastScene = lastScene2;
+      const h2 = hitTest(pos);
+      pts = origPts; lastScene = origScene;
+      hitTest._inTwin = false;
+      if (h2) { h2.isTwin = true; return h2; }
+    }
 
     return null;
   }
@@ -1741,8 +1877,7 @@
     syncFooterUI();
   }
 
-
- function toggleParallelAt(i) {
+  function toggleParallelAt(i) {
     state.parallelOn[i] = !state.parallelOn[i];
     if (state.parallelOn[i] && state.exteriorOn[i]) {
       state.activeAngles.delete(`ext:${i}`);
@@ -1771,6 +1906,17 @@
     syncFooterUI();
   }
 
+  function toggleAllCenterAngles() {
+    if (!lastScene || lastScene.activeBisCount < 2) return;
+    const ctrSlots = lastScene.slots.filter(s => s.kind === 'center');
+    const allOn = ctrSlots.every(s => state.activeAngles.has(s.id));
+    for (const s of ctrSlots) {
+      if (allOn) state.activeAngles.delete(s.id);
+      else state.activeAngles.add(s.id);
+    }
+    syncFooterUI();
+  }
+
   function syncFooterUI() {
     const hasExtras = state.bisectorOn.some(Boolean) ||
                       state.parallelOn.some(Boolean) ||
@@ -1795,7 +1941,6 @@
     renderPopoverContent();
     popoverEl.classList.add('open');
 
-    // Measure & clamp neatly inside stage bounds so it never clips or covers the corner
     const pw = popoverEl.offsetWidth;
     const ph = popoverEl.offsetHeight;
     let left = anchorX - pw / 2;
@@ -1839,7 +1984,13 @@
       addBtn('Exterior', state.exteriorOn[index], () => toggleExteriorAt(index));
       if (state.exteriorOn[index]) {
         addBtn('Flip', false, () => {
-          state.exteriorFlip[index] = state.exteriorFlip[index] === 0 ? 1 : 0;
+          const prevFlip = state.exteriorFlip[index];
+          state.exteriorFlip[index] = prevFlip === 0 ? 1 : 0;
+          if (state.parallelOn[index]) {
+            state.activeAngles.delete(prevFlip === 0 ? `par:${index}:alt1` : `par:${index}:alt2`);
+            state.activeAngles.add(state.exteriorFlip[index] === 0 ? `par:${index}:alt1` : `par:${index}:alt2`);
+            state.activeAngles.add(`ext:${index}:corr`);
+          }
         }, 'subtle');
       }
     } else if (type === 'side') {
@@ -1900,7 +2051,7 @@
     }
   }
 
-  // Pointer Interaction (smooth Drag vs Single-Click vs Double-Click)
+  // Pointer Interaction (Drag Triangle 1 vertices, click anything on either triangle)
   function getPos(e) {
     const rect = canvas.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -1914,7 +2065,7 @@
     pointerDownHit = hit;
     didDrag = false;
 
-    if (hit && hit.type === 'vertex') {
+    if (hit && hit.type === 'vertex' && !hit.isTwin) {
       canvas.setPointerCapture(e.pointerId);
     }
   });
@@ -1923,7 +2074,7 @@
     if (state.tab !== 'triangles') return;
     const pos = getPos(e);
 
-    if (pointerDownHit && pointerDownHit.type === 'vertex' && pointerDownPos) {
+    if (pointerDownHit && pointerDownHit.type === 'vertex' && !pointerDownHit.isTwin && pointerDownPos) {
       if (!didDrag && dist(pos, pointerDownPos) > 5) {
         didDrag = true;
         state.dragIndex = pointerDownHit.index;
@@ -1942,7 +2093,7 @@
     const hit = hitTest(pos);
     state.hover = hit;
     if (!hit) canvas.style.cursor = 'default';
-    else if (hit.type === 'vertex') canvas.style.cursor = 'grab';
+    else if (hit.type === 'vertex' && !hit.isTwin) canvas.style.cursor = 'grab';
     else canvas.style.cursor = 'pointer';
   });
 
@@ -1963,7 +2114,6 @@
     pointerDownHit = null;
     if (!isClick) return;
 
-    // Close info card on canvas interaction
     if (state.infoOpen) {
       state.infoOpen = false;
       infoCard.classList.remove('open');
@@ -1980,7 +2130,6 @@
     if (hit.type === 'vertex') {
       const key = `v:${hit.index}`;
       if (lastClick.key === key && now - lastClick.time < 320) {
-        // Double-click corner -> quick-toggle bisector!
         lastClick = { key: null, time: 0 };
         closePopover();
         toggleBisectorAt(hit.index);
@@ -1989,7 +2138,8 @@
         if (state.popover && state.popover.type === 'vertex' && state.popover.index === hit.index) {
           closePopover();
         } else {
-          openPopover('vertex', hit.index, pts[hit.index].x, pts[hit.index].y);
+          const vp = (hit.isTwin && lastPts2) ? lastPts2[hit.index] : pts[hit.index];
+          openPopover('vertex', hit.index, vp.x, vp.y);
         }
       }
     } else if (hit.type === 'incenter') {
@@ -2007,15 +2157,9 @@
       const dblKey = vIdx >= 0 ? `angV:${vIdx}` : null;
 
       if (dblKey && lastClick.key === dblKey && now - lastClick.time < 320) {
-        // Double-click corner angle -> quick-toggle bisector & keep angle visible!
         lastClick = { key: null, time: 0 };
-        if (state.bisectorOn[vIdx]) {
-          state.activeAngles.add(`int:${vIdx}`);
-          toggleBisectorAt(vIdx);
-        } else {
-          state.activeAngles.add(`int:${vIdx}`);
-          toggleBisectorAt(vIdx);
-        }
+        state.activeAngles.add(`int:${vIdx}`);
+        toggleBisectorAt(vIdx);
       } else {
         lastClick = { key: dblKey, time: now };
         if (state.activeAngles.has(slot.id)) state.activeAngles.delete(slot.id);
@@ -2024,8 +2168,9 @@
       }
     } else if (hit.type === 'side') {
       const [u1, u2] = SIDE_ENDPOINTS[hit.index];
-      const mx = (pts[u1].x + pts[u2].x) / 2;
-      const my = (pts[u1].y + pts[u2].y) / 2;
+      const sp = (hit.isTwin && lastPts2) ? lastPts2 : pts;
+      const mx = (sp[u1].x + sp[u2].x) / 2;
+      const my = (sp[u1].y + sp[u2].y) / 2;
       if (state.popover && state.popover.type === 'side' && state.popover.index === hit.index) {
         closePopover();
       } else {
@@ -2191,20 +2336,80 @@
     dispAngleStrain.clear();
     dispSideStrain = [0, 0, 0];
     dispBisStrain = [0, 0, 0];
+    if (state.pairOn) fitPairInView();
     snapshotBaseline(true);
   }
 
   // UI Wiring
+  function renderPairOptions() {
+    pairOptions.innerHTML = '';
+    const addLbl = txt => {
+      const s = document.createElement('span');
+      s.className = 'p-lbl';
+      s.textContent = txt;
+      pairOptions.appendChild(s);
+    };
+    const addBtn = (txt, active, onClick) => {
+      const b = document.createElement('button');
+      b.className = `pill ${active ? 'active' : ''}`;
+      b.textContent = txt;
+      b.addEventListener('click', () => {
+        closePopover();
+        onClick();
+        renderPairOptions();
+        fitPairInView();
+      });
+      pairOptions.appendChild(b);
+    };
+
+    if (state.pairMode === 'fold' || state.pairMode === 'flip180') {
+      addLbl('Shared');
+      SIDE_NAMES.forEach((name, idx) => {
+        addBtn(name, state.pairSide === idx, () => { state.pairSide = idx; });
+      });
+    } else if (state.pairMode === 'bowtie') {
+      addLbl('Meet at');
+      ['A', 'B', 'C'].forEach((name, idx) => {
+        addBtn(name, state.pairVertex === idx, () => { state.pairVertex = idx; });
+      });
+    } else {
+      addBtn('Flip', state.pairSBFlip, () => { state.pairSBFlip = !state.pairSBFlip; });
+      addBtn(state.pairSBRot ? `Rotate (${state.pairSBRot}°)` : 'Rotate 90°', state.pairSBRot !== 0, () => {
+        state.pairSBRot = (state.pairSBRot + 90) % 360;
+      });
+    }
+  }
+
+  pairsBar.querySelectorAll('[data-pmode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      pairsBar.querySelectorAll('[data-pmode]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      closePopover();
+      state.pairMode = btn.dataset.pmode;
+      renderPairOptions();
+      fitPairInView();
+    });
+  });
+
   document.querySelectorAll('.tab').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      state.tab = btn.dataset.tab;
+      const target = btn.dataset.tab;
+      state.pairOn = (target === 'pairs');
+      state.tab = state.pairOn ? 'triangles' : target;
       const isTri = state.tab === 'triangles';
+
+      pairsBar.classList.toggle('open', state.pairOn);
       placeholderView.classList.toggle('visible', !isTri);
       triangleFooter.style.display = isTri ? 'flex' : 'none';
       triangleTopActions.style.display = isTri ? 'flex' : 'none';
-      if (!isTri) {
+
+      if (state.pairOn) {
+        closePopover();
+        renderPairOptions();
+        requestAnimationFrame(fitPairInView);
+      } else if (!isTri) {
         closePopover();
         inputDrawer.classList.remove('open');
         toggleDrawerBtn.classList.remove('active');
