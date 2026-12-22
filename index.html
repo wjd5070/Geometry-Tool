@@ -1,0 +1,2243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Geometry Visualizer</title>
+<style>
+  :root {
+    --bg: #0c1017;
+    --surface: #121822;
+    --surface-2: #171f2d;
+    --surface-hover: #1e293b;
+    --border: #232e42;
+    --border-strong: #354764;
+    --text: #e2e8f0;
+    --muted: #7c8ba1;
+    --amber: #f59e0b;
+    --violet: #a78bfa;
+    --teal: #2dd4bf;
+    --grow: #38bdf8;
+    --shrink: #f43f5e;
+    --ok: #34d399;
+  }
+
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Top Bar */
+  .topbar {
+    height: 44px;
+    padding: 0 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .tabs, .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .tab {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+  }
+  .tab:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+  .tab.active {
+    color: var(--text);
+    background: #1d2636;
+    box-shadow: inset 0 0 0 1px #2e3c54;
+  }
+
+  .top-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .top-btn:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-hover); }
+  .top-btn.active { color: var(--text); background: #1d2738; border-color: #3f5578; }
+  .top-btn.confirmed { color: var(--ok); border-color: rgba(52, 211, 153, 0.55); background: rgba(52, 211, 153, 0.08); }
+  .info-btn {
+    width: 28px;
+    padding: 5px 0;
+    text-align: center;
+    font-weight: 600;
+  }
+
+  /* Workspace */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: row;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .stage {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+
+  .placeholder-view {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    background: var(--bg);
+    z-index: 8;
+  }
+  .placeholder-view.visible { display: flex; }
+
+  /* Strain Legend (visible only while active persistent strain exists) */
+  .strain-key {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    display: flex;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--muted);
+    background: rgba(12, 16, 23, 0.78);
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(35, 46, 66, 0.7);
+    opacity: 0;
+    transition: opacity 0.2s;
+    pointer-events: none;
+    z-index: 4;
+  }
+  .strain-key.show { opacity: 1; }
+  .strain-key span { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch { width: 8px; height: 8px; border-radius: 2px; }
+
+  /* On-Canvas Modular Popover Chip */
+  .popover {
+    position: absolute;
+    display: none;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    background: rgba(18, 24, 34, 0.96);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+    z-index: 12;
+    white-space: nowrap;
+  }
+  .popover.open { display: flex; }
+
+  .pop-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #0c1017;
+    color: #cbd5e1;
+    border: 1px solid var(--border);
+    margin-right: 2px;
+  }
+
+  .pop-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 4px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: all 0.14s;
+  }
+  .pop-btn:hover { color: var(--text); background: var(--surface-hover); }
+  .pop-btn.active {
+    color: #f8fafc;
+    background: #223047;
+    border-color: #45608a;
+  }
+  .pop-btn.subtle {
+    font-size: 11px;
+    padding: 4px 6px;
+    border-color: var(--border);
+  }
+  .pop-btn.danger:hover {
+    color: #fda4af;
+    background: rgba(244, 63, 94, 0.12);
+    border-color: rgba(244, 63, 94, 0.35);
+  }
+
+  /* Quick Info Cheat-Sheet Card */
+  .info-card {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    width: 270px;
+    max-width: calc(100% - 24px);
+    background: rgba(18, 24, 34, 0.96);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+    padding: 11px 12px;
+    display: none;
+    flex-direction: column;
+    gap: 7px;
+    z-index: 15;
+  }
+  .info-card.open { display: flex; }
+
+  .info-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11.5px;
+    line-height: 1.35;
+  }
+  .info-act {
+    color: #f1f5f9;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .info-desc {
+    color: #94a3b8;
+    text-align: right;
+  }
+
+  /* Collapsible Manual Inputs Drawer */
+  .drawer {
+    width: 0;
+    overflow: hidden;
+    background: var(--surface);
+    border-left: 0 solid var(--border);
+    transition: width 0.2s ease, border-left-width 0.2s ease;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .drawer.open {
+    width: 228px;
+    border-left-width: 1px;
+  }
+
+  .drawer-inner {
+    width: 228px;
+    padding: 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+  }
+
+  .mode-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+
+  .mode-btn {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 0;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .mode-btn:hover { color: var(--text); border-color: var(--border-strong); }
+  .mode-btn.active {
+    color: var(--text);
+    background: #1f2b3f;
+    border-color: #475d82;
+  }
+
+  .field-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .field label {
+    font-size: 12px;
+    color: #cbd5e1;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .field-input-wrap {
+    display: flex;
+    align-items: center;
+    background: #0c1017;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0 7px;
+    width: 96px;
+  }
+  .field-input-wrap:focus-within { border-color: #4b6591; }
+
+  .field input {
+    width: 100%;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-size: 12.5px;
+    font-family: inherit;
+    padding: 6px 0;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .field-unit {
+    font-size: 11px;
+    color: var(--muted);
+    margin-left: 3px;
+  }
+
+  .drawer-error {
+    font-size: 11px;
+    color: #fb7185;
+    min-height: 14px;
+    line-height: 1.35;
+  }
+
+  .drawer-actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  .btn-primary, .btn-secondary {
+    flex: 1;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 7px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn-primary {
+    background: #23324a;
+    border: 1px solid #3c5378;
+    color: #f1f5f9;
+  }
+  .btn-primary:hover { background: #2c3f5e; border-color: #516f9e; }
+  .btn-secondary {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .btn-secondary:hover { color: var(--text); background: var(--surface-hover); border-color: var(--border-strong); }
+
+  /* Minimal Slim Footer Bar */
+  .footer-bar {
+    height: 40px;
+    padding: 0 12px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .pill {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .pill:hover { color: var(--text); background: var(--surface-hover); }
+  .pill.active {
+    color: var(--text);
+    background: #1d2738;
+    border-color: var(--border-strong);
+  }
+  .pill.highlight {
+    color: #e2e8f0;
+    border-color: #364b6b;
+    background: rgba(56, 189, 248, 0.08);
+  }
+  .pill.hidden { display: none; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="tabs">
+    <button class="tab active" data-tab="triangles">Triangles</button>
+    <button class="tab" data-tab="quadrilaterals">Quadrilaterals</button>
+    <button class="tab" data-tab="polygons">Polygons</button>
+  </div>
+  <div class="top-actions" id="triangleTopActions">
+    <button class="top-btn" id="toggleDrawerBtn">Inputs</button>
+    <button class="top-btn" id="baselineBtn">Set Baseline</button>
+    <button class="top-btn" id="resetBtn">Reset</button>
+    <button class="top-btn info-btn" id="infoBtn" title="Click guide">?</button>
+  </div>
+</div>
+
+<div class="workspace">
+  <div class="stage" id="stage">
+    <canvas id="canvas"></canvas>
+
+    <div class="strain-key" id="strainKey">
+      <span><i class="swatch" style="background:#f43f5e"></i>Shrinking</span>
+      <span><i class="swatch" style="background:#38bdf8"></i>Growing</span>
+    </div>
+
+    <!-- Modular Click Popover (positioned next to clicked vertex, side, or bisector) -->
+    <div class="popover" id="popover"></div>
+
+    <!-- Compact Click Cheat Sheet (toggled by ?) -->
+    <div class="info-card" id="infoCard">
+      <div class="info-row"><span class="info-act">Drag corner</span><span class="info-desc">Reshape triangle</span></div>
+      <div class="info-row"><span class="info-act">Click corner</span><span class="info-desc">Bisector, Parallel, Exterior</span></div>
+      <div class="info-row"><span class="info-act">Double-click corner / angle</span><span class="info-desc">Toggle Bisector</span></div>
+      <div class="info-row"><span class="info-act">Click side</span><span class="info-desc">Extend, Length, Mute</span></div>
+      <div class="info-row"><span class="info-act">Click any angle / length</span><span class="info-desc">Show or hide it</span></div>
+      <div class="info-row"><span class="info-act">Click center F</span><span class="info-desc">Toggle center angles</span></div>
+    </div>
+
+    <div class="placeholder-view" id="placeholderView">
+      Ready for next chapter
+    </div>
+  </div>
+
+  <!-- Collapsible Manual Inputs Drawer -->
+  <aside class="drawer" id="inputDrawer">
+    <div class="drawer-inner">
+      <div class="mode-grid">
+        <button class="mode-btn active" data-imode="SSS">SSS</button>
+        <button class="mode-btn" data-imode="SAS">SAS</button>
+        <button class="mode-btn" data-imode="ASA">ASA</button>
+        <button class="mode-btn" data-imode="AAS">AAS</button>
+      </div>
+
+      <div class="field-list" id="inputFields"></div>
+      <div class="drawer-error" id="inputError"></div>
+
+      <div class="drawer-actions">
+        <button class="btn-primary" id="applyInputsBtn">Apply</button>
+        <button class="btn-secondary" id="isolateGivenBtn" title="Apply and isolate only these 3 given parts">Isolate</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- Bare-Essentials Bottom Bar -->
+<div class="footer-bar" id="triangleFooter">
+  <button class="pill active" id="toggleStrain">Strain</button>
+  <button class="pill" id="showAllBtn">Show All</button>
+  <button class="pill hidden" id="clearExtrasBtn">Clear Extras</button>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const stage = document.getElementById('stage');
+  const strainKey = document.getElementById('strainKey');
+  const popoverEl = document.getElementById('popover');
+  const infoCard = document.getElementById('infoCard');
+  const infoBtn = document.getElementById('infoBtn');
+  const placeholderView = document.getElementById('placeholderView');
+  const triangleFooter = document.getElementById('triangleFooter');
+  const triangleTopActions = document.getElementById('triangleTopActions');
+  const inputDrawer = document.getElementById('inputDrawer');
+  const toggleDrawerBtn = document.getElementById('toggleDrawerBtn');
+  const baselineBtn = document.getElementById('baselineBtn');
+  const inputFields = document.getElementById('inputFields');
+  const inputError = document.getElementById('inputError');
+  const showAllBtn = document.getElementById('showAllBtn');
+  const clearExtrasBtn = document.getElementById('clearExtrasBtn');
+
+  const IDENTITY = [
+    { name: 'A', stroke: '#f59e0b', text: '#fbbf24', tint: 'rgba(245, 158, 11, 0.11)' },
+    { name: 'B', stroke: '#a78bfa', text: '#c4b5fd', tint: 'rgba(167, 139, 250, 0.11)' },
+    { name: 'C', stroke: '#2dd4bf', text: '#5eead4', tint: 'rgba(45, 212, 191, 0.11)' }
+  ];
+  const NEUTRAL_ID = { stroke: '#cbd5e1', text: '#e2e8f0', tint: 'rgba(203, 213, 225, 0.10)' };
+  const EXTERIOR_ID = { stroke: '#f8fafc', text: '#f8fafc', tint: 'rgba(248, 250, 252, 0.11)' };
+
+  const SIDE_NAMES = ['BC', 'CA', 'AB'];
+  const SIDE_ENDPOINTS = [[1, 2], [2, 0], [0, 1]]; // side i is opposite vertex i
+
+  const INPUT_SCHEMAS = {
+    SSS: [
+      { key: 'a', label: 'Side BC (a)', unit: '' },
+      { key: 'b', label: 'Side CA (b)', unit: '' },
+      { key: 'c', label: 'Side AB (c)', unit: '' }
+    ],
+    SAS: [
+      { key: 'c', label: 'Side AB (c)', unit: '' },
+      { key: 'A', label: 'Angle A', unit: '°' },
+      { key: 'b', label: 'Side CA (b)', unit: '' }
+    ],
+    ASA: [
+      { key: 'B', label: 'Angle B', unit: '°' },
+      { key: 'a', label: 'Side BC (a)', unit: '' },
+      { key: 'C', label: 'Angle C', unit: '°' }
+    ],
+    AAS: [
+      { key: 'A', label: 'Angle A', unit: '°' },
+      { key: 'B', label: 'Angle B', unit: '°' },
+      { key: 'a', label: 'Side BC (a)', unit: '' }
+    ]
+  };
+
+  const state = {
+    tab: 'triangles',
+    showStrain: true,
+    drawerOpen: false,
+    infoOpen: false,
+    inputMode: 'SSS',
+    pxPerUnit: 20,
+
+    // Modular per-vertex additions
+    bisectorOn: [false, false, false],
+    parallelOn: [false, false, false],
+    exteriorOn: [false, false, false],
+    exteriorFlip: [0, 0, 0],
+
+    // Modular per-side controls (lengths ON by default)
+    sideActive: [true, true, true],
+    sideExtended: [false, false, false],
+    sideLengthOn: [true, true, true],
+    bisLengthOn: [true, true, true],
+
+    // Unified set of currently visible angle IDs
+    activeAngles: new Set(['int:0', 'int:1', 'int:2']),
+
+    // Active popover target
+    popover: null, // { type: 'vertex'|'side'|'bisector', index, x, y }
+
+    // Interaction
+    dragIndex: -1,
+    hover: null
+  };
+
+  let W = 720, H = 440, dpr = 1;
+  let initialized = false;
+  let pts = [{ x: 360, y: 90 }, { x: 230, y: 330 }, { x: 490, y: 330 }];
+
+  // Baseline snapshot stores geometry directly so even newly added bisectors/parallels compare accurately!
+  let baselinePts = null;
+  let baselinePxPerUnit = 20;
+
+  // Smoothed visual strain maps
+  const dispAngleStrain = new Map();
+  let dispSideStrain = [0, 0, 0];
+  let dispBisStrain = [0, 0, 0];
+
+  // Cached scene for hit-testing & rendering
+  let lastScene = null;
+
+  // Pointer & double-click tracking
+  let pointerDownPos = null;
+  let pointerDownHit = null;
+  let didDrag = false;
+  let lastClick = { key: null, time: 0 };
+
+  // Math helpers
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const dist = (p, q) => Math.hypot(q.x - p.x, q.y - p.y);
+  const normAngle = a => {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a <= -Math.PI) a += Math.PI * 2;
+    return a;
+  };
+
+  function isAngleInSector(angle, start, diff, pad = 0) {
+    const TWO_PI = Math.PI * 2;
+    if (diff >= 0) {
+      const pos = ((angle - start) % TWO_PI + TWO_PI) % TWO_PI;
+      return pos <= diff + pad || pos >= TWO_PI - pad;
+    } else {
+      const pos = ((start - angle) % TWO_PI + TWO_PI) % TWO_PI;
+      return pos <= -diff + pad || pos >= TWO_PI - pad;
+    }
+  }
+
+  function pointToSegInfo(p, a, b) {
+    const vx = b.x - a.x, vy = b.y - a.y;
+    const lenSq = vx * vx + vy * vy;
+    if (lenSq < 1e-4) return { d: dist(p, a), t: 0 };
+    const t = clamp(((p.x - a.x) * vx + (p.y - a.y) * vy) / lenSq, 0, 1);
+    const px = a.x + t * vx, py = a.y + t * vy;
+    return { d: Math.hypot(p.x - px, p.y - py), t };
+  }
+
+  function roundToTarget(rawDegs, targetSum) {
+    if (!rawDegs.length) return [];
+    const scaled = rawDegs.map(d => d * 10);
+    const floors = scaled.map(v => Math.floor(v));
+    let rem = Math.round(targetSum * 10) - floors.reduce((s, v) => s + v, 0);
+    const fracs = scaled.map((v, i) => ({ i, f: v - floors[i] }));
+    if (rem > 0) {
+      fracs.sort((x, y) => y.f - x.f);
+      for (let k = 0; k < rem && k < fracs.length; k++) floors[fracs[k].i]++;
+    } else if (rem < 0) {
+      fracs.sort((x, y) => x.f - y.f);
+      for (let k = 0; k < -rem && k < fracs.length; k++) floors[fracs[k].i]--;
+    }
+    return floors.map(v => (v / 10).toFixed(1));
+  }
+
+  function lerpColor(rgb1, rgb2, t) {
+    const k = clamp(t, 0, 1);
+    return `rgb(${Math.round(rgb1[0] + (rgb2[0]-rgb1[0])*k)},${Math.round(rgb1[1] + (rgb2[1]-rgb1[1])*k)},${Math.round(rgb1[2] + (rgb2[2]-rgb1[2])*k)})`;
+  }
+
+  // Core geometry calculator (works identically on live pts AND baselinePts)
+  function buildGeometry(P, pxScale) {
+    const [A, B, C] = P;
+    const aPx = dist(B, C); // side 0 (BC)
+    const bPx = dist(C, A); // side 1 (CA)
+    const cPx = dist(A, B); // side 2 (AB)
+    const sidesPx = [aPx, bPx, cPx];
+    const sidesUnits = sidesPx.map(s => s / pxScale);
+
+    const safeAcos = x => Math.acos(clamp(x, -1, 1));
+    const angA = (bPx > 1e-4 && cPx > 1e-4) ? safeAcos((bPx*bPx + cPx*cPx - aPx*aPx) / (2*bPx*cPx)) : 0;
+    const angB = (aPx > 1e-4 && cPx > 1e-4) ? safeAcos((aPx*aPx + cPx*cPx - bPx*bPx) / (2*aPx*cPx)) : 0;
+    const angC = Math.max(0, Math.PI - angA - angB);
+    const degs = [angA * 180 / Math.PI, angB * 180 / Math.PI, angC * 180 / Math.PI];
+    const displayDegs = roundToTarget(degs, 180);
+
+    // Incenter F & bisector feet (G on BC, D on CA, E on AB)
+    const perim = aPx + bPx + cPx;
+    let F = { x: (A.x + B.x + C.x) / 3, y: (A.y + B.y + C.y) / 3 };
+    let G = { x: (B.x + C.x) / 2, y: (B.y + C.y) / 2 };
+    let D = { x: (A.x + C.x) / 2, y: (A.y + C.y) / 2 };
+    let E = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+
+    if (perim > 2) {
+      F = {
+        x: (aPx * A.x + bPx * B.x + cPx * C.x) / perim,
+        y: (aPx * A.y + bPx * B.y + cPx * C.y) / perim
+      };
+      if (bPx + cPx > 1e-4) G = { x: (bPx * B.x + cPx * C.x) / (bPx + cPx), y: (bPx * B.y + cPx * C.y) / (bPx + cPx) };
+      if (aPx + cPx > 1e-4) D = { x: (aPx * A.x + cPx * C.x) / (aPx + cPx), y: (aPx * A.y + cPx * C.y) / (aPx + cPx) };
+      if (aPx + bPx > 1e-4) E = { x: (aPx * A.x + bPx * B.x) / (aPx + bPx), y: (aPx * A.y + bPx * B.y) / (aPx + bPx) };
+    }
+
+    const feet = [G, D, E];
+    const bisUnits = [dist(A, G) / pxScale, dist(B, D) / pxScale, dist(C, E) / pxScale];
+
+    // Build all currently available clickable angle slots
+    const slots = [];
+    const slotMap = new Map();
+
+    function addSlot(slot) {
+      // Geometric deduplication so combined parallels + extensions never stack duplicate wedges
+      const absD = Math.abs(slot.diff);
+      if (absD < 0.02 || absD > Math.PI - 0.01) return;
+      const mid = normAngle(slot.t1 + slot.diff / 2);
+      for (const existing of slots) {
+        if (dist(existing.vertex, slot.vertex) < 3) {
+          const emid = normAngle(existing.t1 + existing.diff / 2);
+          if (Math.abs(normAngle(mid - emid)) < 0.08 && Math.abs(Math.abs(existing.diff) - absD) < 0.08) {
+            return;
+          }
+        }
+      }
+      slots.push(slot);
+      slotMap.set(slot.id, slot);
+    }
+
+    function makeSlot(id, vertex, p1, p2, identity, opts = {}) {
+      const t1 = Math.atan2(p1.y - vertex.y, p1.x - vertex.x);
+      const t2 = Math.atan2(p2.y - vertex.y, p2.x - vertex.x);
+      const diff = normAngle(t2 - t1);
+      const deg = Math.abs(diff) * 180 / Math.PI;
+      return {
+        id,
+        vertex,
+        t1,
+        diff,
+        deg,
+        displayDeg: opts.displayDeg || deg.toFixed(1),
+        identity,
+        radius: opts.radius || 36,
+        innerR: opts.innerR ?? 9,
+        maxR: opts.maxR || 48,
+        fontSize: opts.fontSize || 11.5,
+        labelOffset: opts.labelOffset || 17,
+        isDashedArc: !!opts.isDashedArc,
+        showHint: !!opts.showHint,
+        vertexIndex: opts.vertexIndex ?? -1,
+        kind: opts.kind || 'extra'
+      };
+    }
+
+    // 1. Interior corner angles (or split half-angles when bisectorOn[i])
+    for (let i = 0; i < 3; i++) {
+      const V = P[i];
+      const p1 = P[(i + 1) % 3];
+      const p2 = P[(i + 2) % 3];
+      const maxR = Math.min(dist(V, p1), dist(V, p2)) * 0.46;
+
+      if (!state.bisectorOn[i]) {
+        addSlot(makeSlot(`int:${i}`, V, p1, p2, IDENTITY[i], {
+          displayDeg: displayDegs[i],
+          radius: 36,
+          innerR: 9,
+          maxR,
+          fontSize: 12,
+          labelOffset: 18,
+          vertexIndex: i,
+          kind: 'interior'
+        }));
+      } else {
+        const foot = feet[i];
+        const halfText = (degs[i] / 2).toFixed(1);
+        // Staggered radii so the two split halves separate cleanly
+        addSlot(makeSlot(`half:${i}:0`, V, p1, foot, IDENTITY[i], {
+          displayDeg: halfText,
+          radius: 33,
+          innerR: 9,
+          maxR,
+          fontSize: 11,
+          labelOffset: 16,
+          showHint: true,
+          vertexIndex: i,
+          kind: 'half'
+        }));
+        addSlot(makeSlot(`half:${i}:1`, V, foot, p2, IDENTITY[i], {
+          displayDeg: halfText,
+          radius: 42,
+          innerR: 9,
+          maxR,
+          fontSize: 11,
+          labelOffset: 17,
+          showHint: true,
+          vertexIndex: i,
+          kind: 'half'
+        }));
+      }
+    }
+
+    // 2. Bisector Center Angles around F (when 2 or 3 bisectors are active)
+    const activeBisCount = state.bisectorOn.filter(Boolean).length;
+    if (activeBisCount >= 2) {
+      const allCanonicalRays = [
+        { key: 'A', pt: A, bis: 0 },
+        { key: 'E', pt: E, bis: 2 },
+        { key: 'B', pt: B, bis: 1 },
+        { key: 'G', pt: G, bis: 0 },
+        { key: 'C', pt: C, bis: 2 },
+        { key: 'D', pt: D, bis: 1 }
+      ].filter(r => state.bisectorOn[r.bis]);
+
+      const n = allCanonicalRays.length; // 4 or 6
+      const pairCount = n / 2;
+      const minRay = Math.min(...allCanonicalRays.map(r => dist(F, r.pt)));
+      const radii = pairCount === 3 ? [21, 30, 39] : [23, 34];
+
+      const rawCenter = [];
+      for (let k = 0; k < n; k++) {
+        const r1 = allCanonicalRays[k];
+        const r2 = allCanonicalRays[(k + 1) % n];
+        const t1 = Math.atan2(r1.pt.y - F.y, r1.pt.x - F.x);
+        const t2 = Math.atan2(r2.pt.y - F.y, r2.pt.x - F.x);
+        const diff = normAngle(t2 - t1);
+        rawCenter.push({ r1, r2, deg: Math.abs(diff) * 180 / Math.PI });
+      }
+      const roundedCenter = roundToTarget(rawCenter.map(c => c.deg), 360);
+
+      for (let k = 0; k < n; k++) {
+        const { r1, r2 } = rawCenter[k];
+        const pairIdx = k % pairCount;
+        const rTarget = Math.min(radii[pairIdx], Math.max(15, minRay * 0.54));
+        addSlot(makeSlot(`ctr:${r1.key}-${r2.key}`, F, r1.pt, r2.pt, IDENTITY[pairIdx], {
+          displayDeg: roundedCenter[k],
+          radius: rTarget,
+          innerR: 7,
+          maxR: Math.max(15, minRay * 0.56),
+          fontSize: 10.5,
+          labelOffset: 15,
+          showHint: true,
+          kind: 'center'
+        }));
+      }
+    }
+
+    // 3. Bisector Foot Angles (where an active bisector hits its opposite side)
+    for (let i = 0; i < 3; i++) {
+      if (!state.bisectorOn[i]) continue;
+      const V = P[i];
+      const foot = feet[i];
+      const Q = P[(i + 1) % 3];
+      const R = P[(i + 2) % 3];
+      const maxR = Math.min(dist(foot, Q), dist(foot, R), dist(foot, V)) * 0.45;
+      addSlot(makeSlot(`foot:${i}:0`, foot, Q, V, NEUTRAL_ID, {
+        radius: 23, innerR: 6, maxR, fontSize: 10.5, labelOffset: 14, kind: 'foot'
+      }));
+      addSlot(makeSlot(`foot:${i}:1`, foot, V, R, NEUTRAL_ID, {
+        radius: 31, innerR: 6, maxR, fontSize: 10.5, labelOffset: 15, kind: 'foot'
+      }));
+    }
+
+    // 4. Parallel Line & Transversal Angles
+    for (let i = 0; i < 3; i++) {
+      if (!state.parallelOn[i]) continue;
+      const V = P[i];
+      const qIdx = (i + 1) % 3;
+      const rIdx = (i + 2) % 3;
+      const Q = P[qIdx];
+      const R = P[rIdx];
+      const dx = R.x - Q.x, dy = R.y - Q.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) continue;
+      const ux = dx / len, uy = dy / len;
+
+      const pLeft = { x: V.x - ux * 140, y: V.y - uy * 140 };
+      const pRight = { x: V.x + ux * 140, y: V.y + uy * 140 };
+
+      // Alternate interior angles at V (staggered radii, matching opposite corner identity colors)
+      addSlot(makeSlot(`par:${i}:alt1`, V, pLeft, Q, IDENTITY[qIdx], {
+        displayDeg: displayDegs[qIdx],
+        radius: 31, innerR: 9, maxR: dist(V, Q) * 0.45, isDashedArc: true, showHint: true, kind: 'parallel'
+      }));
+      addSlot(makeSlot(`par:${i}:alt2`, V, pRight, R, IDENTITY[rIdx], {
+        displayDeg: displayDegs[rIdx],
+        radius: 39, innerR: 9, maxR: dist(V, R) * 0.45, isDashedArc: true, showHint: true, kind: 'parallel'
+      }));
+
+      // Leg indices: leg1 connects V & Q (opposite rIdx), leg2 connects V & R (opposite qIdx)
+      const ext1 = state.sideExtended[rIdx];
+      const ext2 = state.sideExtended[qIdx];
+      const qOpp = { x: 2 * V.x - Q.x, y: 2 * V.y - Q.y };
+      const rOpp = { x: 2 * V.x - R.x, y: 2 * V.y - R.y };
+
+      // Upper angles above parallel line at V when legs are extended as transversals
+      if (ext1 && !ext2) {
+        addSlot(makeSlot(`par:${i}:up1v`, V, pRight, qOpp, IDENTITY[qIdx], {
+          displayDeg: displayDegs[qIdx],
+          radius: 31, innerR: 9, maxR: 48, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+        addSlot(makeSlot(`par:${i}:up1s`, V, qOpp, pLeft, NEUTRAL_ID, {
+          radius: 40, innerR: 9, maxR: 48, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+      } else if (!ext1 && ext2) {
+        addSlot(makeSlot(`par:${i}:up2v`, V, pLeft, rOpp, IDENTITY[rIdx], {
+          displayDeg: displayDegs[rIdx],
+          radius: 39, innerR: 9, maxR: 48, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+        addSlot(makeSlot(`par:${i}:up2s`, V, rOpp, pRight, NEUTRAL_ID, {
+          radius: 30, innerR: 9, maxR: 48, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+      } else if (ext1 && ext2) {
+        addSlot(makeSlot(`par:${i}:up1v`, V, pRight, qOpp, IDENTITY[qIdx], {
+          displayDeg: displayDegs[qIdx],
+          radius: 30, innerR: 9, maxR: 48, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+        addSlot(makeSlot(`par:${i}:upMid`, V, qOpp, rOpp, IDENTITY[i], {
+          displayDeg: displayDegs[i],
+          radius: 39, innerR: 9, maxR: 48, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+        addSlot(makeSlot(`par:${i}:up2v`, V, rOpp, pLeft, IDENTITY[rIdx], {
+          displayDeg: displayDegs[rIdx],
+          radius: 30, innerR: 9, maxR: 48, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+      }
+
+      // Base-track exterior & vertical angles at Q and R
+      const qOut = { x: Q.x - ux * 140, y: Q.y - uy * 140 };
+      const rOut = { x: R.x + ux * 140, y: R.y + uy * 140 };
+      addSlot(makeSlot(`par:${i}:bExtQ`, Q, qOut, V, NEUTRAL_ID, {
+        radius: 30, innerR: 9, maxR: 44, isDashedArc: true, showHint: ext1, kind: 'parallel'
+      }));
+      addSlot(makeSlot(`par:${i}:bExtR`, R, rOut, V, NEUTRAL_ID, {
+        radius: 30, innerR: 9, maxR: 44, isDashedArc: true, showHint: ext2, kind: 'parallel'
+      }));
+
+      if (ext1) {
+        const pOppQ = { x: 2 * Q.x - V.x, y: 2 * Q.y - V.y };
+        addSlot(makeSlot(`par:${i}:bVertQ`, Q, qOut, pOppQ, IDENTITY[qIdx], {
+          displayDeg: displayDegs[qIdx],
+          radius: 38, innerR: 9, maxR: 46, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+        addSlot(makeSlot(`par:${i}:bSupQ`, Q, pOppQ, R, NEUTRAL_ID, {
+          radius: 30, innerR: 9, maxR: 44, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+      }
+      if (ext2) {
+        const pOppR = { x: 2 * R.x - V.x, y: 2 * R.y - V.y };
+        addSlot(makeSlot(`par:${i}:bVertR`, R, rOut, pOppR, IDENTITY[rIdx], {
+          displayDeg: displayDegs[rIdx],
+          radius: 38, innerR: 9, maxR: 46, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+        addSlot(makeSlot(`par:${i}:bSupR`, R, pOppR, Q, NEUTRAL_ID, {
+          radius: 30, innerR: 9, maxR: 44, isDashedArc: true, showHint: true, kind: 'parallel'
+        }));
+      }
+    }
+
+    // 5. Modular Exterior Rays on Vertices
+    for (let i = 0; i < 3; i++) {
+      if (!state.exteriorOn[i]) continue;
+      const V = P[i];
+      const pA = P[(i + 1) % 3];
+      const pB = P[(i + 2) % 3];
+      const flip = state.exteriorFlip[i];
+      const srcPt = flip === 0 ? pB : pA;
+      const otherPt = flip === 0 ? pA : pB;
+      const dx = V.x - srcPt.x, dy = V.y - srcPt.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) continue;
+      const rayEnd = { x: V.x + (dx / len) * 115, y: V.y + (dy / len) * 115 };
+      const extText = (180 - parseFloat(displayDegs[i])).toFixed(1);
+
+      addSlot(makeSlot(`ext:${i}`, V, rayEnd, otherPt, EXTERIOR_ID, {
+        displayDeg: extText,
+        radius: 39,
+        innerR: 9,
+        maxR: Math.min(dist(V, otherPt) * 0.46, 82),
+        fontSize: 12,
+        labelOffset: 19,
+        showHint: true,
+        kind: 'exterior'
+      }));
+    }
+
+    // 6. Extended Sides (standalone transversal exterior angles at endpoints)
+    for (let s = 0; s < 3; s++) {
+      if (!state.sideExtended[s]) continue;
+      const [u1, u2] = SIDE_ENDPOINTS[s];
+      const P1 = P[u1], P2 = P[u2], Opp = P[s];
+      const dx = P2.x - P1.x, dy = P2.y - P1.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) continue;
+      const ux = dx / len, uy = dy / len;
+
+      const extAt1 = { x: P1.x - ux * 120, y: P1.y - uy * 120 };
+      const extAt2 = { x: P2.x + ux * 120, y: P2.y + uy * 120 };
+
+      addSlot(makeSlot(`sext:${s}:0`, P1, extAt1, Opp, NEUTRAL_ID, {
+        radius: 32, innerR: 9, maxR: 46, isDashedArc: true, showHint: true, kind: 'sideExt'
+      }));
+      addSlot(makeSlot(`sext:${s}:1`, P2, extAt2, Opp, NEUTRAL_ID, {
+        radius: 32, innerR: 9, maxR: 46, isDashedArc: true, showHint: true, kind: 'sideExt'
+      }));
+    }
+
+    // 7. Compute clickable Length Label positions (sides + active bisectors)
+    const lengthLabels = [];
+    for (let s = 0; s < 3; s++) {
+      const [u1, u2] = SIDE_ENDPOINTS[s];
+      const p1 = P[u1], p2 = P[u2], opp = P[s];
+      const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy) || 1;
+      let nx = -dy / len, ny = dx / len;
+      if (nx * (opp.x - mx) + ny * (opp.y - my) > 0) { nx = -nx; ny = -ny; }
+      lengthLabels.push({
+        kind: 'side',
+        index: s,
+        x: mx + nx * 18,
+        y: my + ny * 18,
+        val: sidesUnits[s],
+        visible: state.sideActive[s] && state.sideLengthOn[s]
+      });
+    }
+
+    for (let i = 0; i < 3; i++) {
+      if (!state.bisectorOn[i]) continue;
+      const V = P[i], foot = feet[i];
+      // Place bisector length label ~36% from vertex (away from incenter F)
+      const lx = V.x + (foot.x - V.x) * 0.34;
+      const ly = V.y + (foot.y - V.y) * 0.34;
+      const dx = foot.x - V.x, dy = foot.y - V.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      lengthLabels.push({
+        kind: 'bisector',
+        index: i,
+        x: lx + nx * 15,
+        y: ly + ny * 15,
+        val: bisUnits[i],
+        visible: state.bisLengthOn[i]
+      });
+    }
+
+    return {
+      sidesPx, sidesUnits, degs, displayDegs,
+      F, feet, bisUnits, activeBisCount,
+      slots, slotMap, lengthLabels
+    };
+  }
+
+  function snapshotBaseline(flashBtn = false) {
+    baselinePts = pts.map(p => ({ x: p.x, y: p.y }));
+    baselinePxPerUnit = state.pxPerUnit;
+    if (flashBtn) {
+      baselineBtn.textContent = 'Baseline Set ✓';
+      baselineBtn.classList.add('confirmed');
+      clearTimeout(baselineBtn._t);
+      baselineBtn._t = setTimeout(() => {
+        baselineBtn.textContent = 'Set Baseline';
+        baselineBtn.classList.remove('confirmed');
+      }, 1100);
+    }
+  }
+
+  function calcAngleStrain(cur, base) {
+    const d = cur - base;
+    if (Math.abs(d) < 0.15) return 0;
+    const mag = clamp(0.36 + (Math.abs(d) / 13) * 0.64, 0.36, 1);
+    return Math.sign(d) * mag;
+  }
+
+  function calcLengthStrain(cur, base) {
+    const rel = (cur - base) / Math.max(base, 1e-4);
+    if (Math.abs(rel) < 0.008) return 0;
+    const mag = clamp(0.36 + (Math.abs(rel) / 0.22) * 0.64, 0.36, 1);
+    return Math.sign(rel) * mag;
+  }
+
+  function updateStrain(scene) {
+    if (!baselinePts) snapshotBaseline(false);
+    const baseScene = buildGeometry(baselinePts, baselinePxPerUnit);
+
+    const ease = 0.28;
+    let anyActive = false;
+
+    for (let i = 0; i < 3; i++) {
+      const ts = state.showStrain ? calcLengthStrain(scene.sidesUnits[i], baseScene.sidesUnits[i]) : 0;
+      dispSideStrain[i] += (ts - dispSideStrain[i]) * ease;
+      if (Math.abs(dispSideStrain[i]) < 0.008) dispSideStrain[i] = 0;
+      if (state.sideActive[i] && Math.abs(dispSideStrain[i]) > 0.05) anyActive = true;
+
+      const tb = state.showStrain ? calcLengthStrain(scene.bisUnits[i], baseScene.bisUnits[i]) : 0;
+      dispBisStrain[i] += (tb - dispBisStrain[i]) * ease;
+      if (Math.abs(dispBisStrain[i]) < 0.008) dispBisStrain[i] = 0;
+      if (state.bisectorOn[i] && Math.abs(dispBisStrain[i]) > 0.05) anyActive = true;
+    }
+
+    for (const slot of scene.slots) {
+      const baseSlot = baseScene.slotMap.get(slot.id);
+      const target = (state.showStrain && baseSlot) ? calcAngleStrain(slot.deg, baseSlot.deg) : 0;
+      const cur = dispAngleStrain.get(slot.id) || 0;
+      let next = cur + (target - cur) * ease;
+      if (Math.abs(next) < 0.008) next = 0;
+      dispAngleStrain.set(slot.id, next);
+
+      if (state.activeAngles.has(slot.id) && Math.abs(next) > 0.05) anyActive = true;
+    }
+
+    strainKey.classList.toggle('show', state.tab === 'triangles' && state.showStrain && anyActive);
+  }
+
+  function setDefaultIsosceles() {
+    const cx = W / 2;
+    const cy = H / 2 + 6;
+    const maxW = Math.min(W * 0.48, 290);
+    const maxH = Math.min(H * 0.62, 275);
+    const tan65 = Math.tan(65 * Math.PI / 180);
+    let halfBase = maxW / 2;
+    let triH = halfBase * tan65;
+    if (triH > maxH) {
+      triH = maxH;
+      halfBase = triH / tan65;
+    }
+
+    state.pxPerUnit = 20;
+    pts = [
+      { x: cx, y: cy - triH * 0.52 },
+      { x: cx - halfBase, y: cy + triH * 0.48 },
+      { x: cx + halfBase, y: cy + triH * 0.48 }
+    ];
+    dispAngleStrain.clear();
+    dispSideStrain = [0, 0, 0];
+    dispBisStrain = [0, 0, 0];
+    snapshotBaseline(false);
+    if (state.drawerOpen) populateDrawerFromCurrent();
+  }
+
+  function resize() {
+    const rect = stage.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+
+    const oldW = W, oldH = H;
+    W = rect.width;
+    H = rect.height;
+    dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (!initialized) {
+      setDefaultIsosceles();
+      initialized = true;
+    } else if (oldW > 0 && oldH > 0) {
+      const dx = (W - oldW) / 2;
+      const dy = (H - oldH) / 2;
+      const padX = Math.min(34, W * 0.12);
+      const padY = Math.min(34, H * 0.12);
+      for (const p of pts) {
+        p.x = clamp(p.x + dx, padX, W - padX);
+        p.y = clamp(p.y + dy, padY, H - padY);
+      }
+      if (state.popover) closePopover();
+    }
+  }
+
+  // Drawing Helpers
+  function drawLineSeg(x1, y1, x2, y2, color, width = 1.5, dash = []) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawOutwardExtensions(p1, p2, ux, uy, color, width = 1.6, dash = [8, 5]) {
+    const ext = Math.max(W, H) * 1.4;
+    drawLineSeg(p1.x, p1.y, p1.x - ux * ext, p1.y - uy * ext, color, width, dash);
+    drawLineSeg(p2.x, p2.y, p2.x + ux * ext, p2.y + uy * ext, color, width, dash);
+  }
+
+  function drawDoubleChevron(x, y, ux, uy, color) {
+    const size = 6;
+    const px = -uy, py = ux;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const shift of [-3.5, 3.5]) {
+      const cx = x + ux * shift, cy = y + uy * shift;
+      ctx.beginPath();
+      ctx.moveTo(cx - ux * size + px * (size * 0.65), cy - uy * size + py * (size * 0.65));
+      ctx.lineTo(cx + ux * 1.2, cy + uy * 1.2);
+      ctx.lineTo(cx - ux * size - px * (size * 0.65), cy - uy * size - py * (size * 0.65));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Annular Wedge with Dark Separation Gaps (prevents adjacent glows from blurring together)
+  function drawSlotWedge(slot, isActive, isHovered) {
+    const { vertex, t1, diff, identity, radius, innerR, maxR, displayDeg, fontSize, labelOffset, isDashedArc, showHint } = slot;
+    const absDiff = Math.abs(diff);
+    const r = Math.min(radius, maxR);
+    if (r <= innerR + 4) return;
+
+    const sign = diff >= 0 ? 1 : -1;
+    const ccw = diff < 0;
+    // Trim angular gap from both edges so adjacent wedges always show crisp dark separation
+    const gap = Math.min(0.036, absDiff * 0.14);
+    const aStart = t1 + sign * gap;
+    const aEnd = t1 + diff - sign * gap;
+
+    // Inactive angle slot: show crisp ghost on hover, or ultra-subtle clickable arc hint for modular features
+    if (!isActive) {
+      if (isHovered) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(vertex.x, vertex.y, r, aStart, aEnd, ccw);
+        ctx.arc(vertex.x, vertex.y, innerR, aEnd, aStart, !ccw);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.10)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(vertex.x, vertex.y, r, aStart, aEnd, ccw);
+        ctx.strokeStyle = identity.stroke + 'bb';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([3, 3]);
+        ctx.stroke();
+        ctx.restore();
+      } else if (showHint) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(vertex.x, vertex.y, r, aStart, aEnd, ccw);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([2, 4]);
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
+
+    const s = state.showStrain ? (dispAngleStrain.get(slot.id) || 0) : 0;
+    const intensity = Math.abs(s);
+
+    // 1. Annular Strain Fill (clean cutout at center + dark edge gaps)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(vertex.x, vertex.y, r, aStart, aEnd, ccw);
+    ctx.arc(vertex.x, vertex.y, innerR, aEnd, aStart, !ccw);
+    ctx.closePath();
+
+    if (intensity > 0.02) {
+      const rgb = s < 0 ? '244, 63, 94' : '56, 189, 248';
+      const grad = ctx.createRadialGradient(vertex.x, vertex.y, innerR, vertex.x, vertex.y, r * 1.08);
+      grad.addColorStop(0, `rgba(${rgb}, ${0.26 + intensity * 0.44})`);
+      grad.addColorStop(1, `rgba(${rgb}, ${0.14 + intensity * 0.30})`);
+      ctx.fillStyle = grad;
+      ctx.shadowColor = `rgba(${rgb}, ${0.35 + intensity * 0.55})`;
+      ctx.shadowBlur = 11 + 10 * intensity;
+    } else {
+      ctx.fillStyle = isHovered ? 'rgba(226, 232, 240, 0.16)' : identity.tint;
+    }
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Distinct Identity Outer Arc
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(vertex.x, vertex.y, r, aStart, aEnd, ccw);
+    ctx.strokeStyle = identity.stroke;
+    ctx.lineWidth = (isHovered ? 2.7 : 2.1) + intensity * 0.9;
+    if (isDashedArc) ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Crisp Degree Readout
+    const midAngle = t1 + diff / 2;
+    const distOut = absDiff < 0.48 ? r + labelOffset + 8 : r + labelOffset;
+    const lx = vertex.x + Math.cos(midAngle) * distOut;
+    const ly = vertex.y + Math.sin(midAngle) * distOut;
+
+    ctx.save();
+    ctx.font = `600 ${fontSize}px Inter, -apple-system, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const cue = intensity > 0.08 ? (s < 0 ? '▾' : '▴') : '';
+    const mainTxt = `${displayDeg}°`;
+
+    ctx.lineWidth = 3.8;
+    ctx.strokeStyle = '#0c1017';
+    ctx.strokeText(cue ? mainTxt + ' ' + cue : mainTxt, lx, ly);
+
+    if (cue) {
+      const wMain = ctx.measureText(mainTxt).width;
+      ctx.fillStyle = identity.text;
+      ctx.fillText(mainTxt, lx - 5, ly);
+      ctx.fillStyle = s < 0 ? '#fb7185' : '#38bdf8';
+      ctx.fillText(cue, lx + wMain / 2 + 1, ly);
+    } else {
+      ctx.fillStyle = identity.text;
+      ctx.fillText(mainTxt, lx, ly);
+    }
+    ctx.restore();
+  }
+
+  function drawExtendedSidesLayer() {
+    // Crisp solid transversal extensions (visually distinct from dashed parallel tracks)
+    for (let s = 0; s < 3; s++) {
+      if (!state.sideExtended[s]) continue;
+      const [u1, u2] = SIDE_ENDPOINTS[s];
+      const p1 = pts[u1], p2 = pts[u2];
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) continue;
+      drawOutwardExtensions(p1, p2, dx / len, dy / len, 'rgba(248, 250, 252, 0.44)', 1.5, []);
+    }
+  }
+
+  function drawParallelTracksLayer() {
+    const ext = Math.max(W, H) * 1.4;
+    for (let i = 0; i < 3; i++) {
+      if (!state.parallelOn[i]) continue;
+      const V = pts[i];
+      const Q = pts[(i + 1) % 3];
+      const R = pts[(i + 2) % 3];
+      const dx = R.x - Q.x, dy = R.y - Q.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) continue;
+      const ux = dx / len, uy = dy / len;
+
+      const trackColor = 'rgba(203, 213, 225, 0.68)';
+      const chevColor = '#e2e8f0';
+
+      // Track 1: Extended opposite side QR
+      drawOutwardExtensions(Q, R, ux, uy, trackColor, 1.65, [8, 5]);
+      drawDoubleChevron(R.x + ux * 42, R.y + uy * 42, ux, uy, chevColor);
+
+      // Track 2: Matched parallel line through V
+      drawLineSeg(V.x - ux * ext, V.y - uy * ext, V.x + ux * ext, V.y + uy * ext, trackColor, 1.65, [8, 5]);
+      drawDoubleChevron(V.x + ux * 78, V.y + uy * 78, ux, uy, chevColor);
+    }
+  }
+
+  function drawExteriorRaysLayer() {
+    for (let i = 0; i < 3; i++) {
+      if (!state.exteriorOn[i]) continue;
+      const V = pts[i];
+      const pA = pts[(i + 1) % 3];
+      const pB = pts[(i + 2) % 3];
+      const srcPt = state.exteriorFlip[i] === 0 ? pB : pA;
+      const dx = V.x - srcPt.x, dy = V.y - srcPt.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) continue;
+      const ux = dx / len, uy = dy / len;
+      const end = { x: V.x + ux * 115, y: V.y + uy * 115 };
+
+      drawLineSeg(V.x, V.y, end.x, end.y, 'rgba(226, 232, 240, 0.78)', 2.0, [6, 4]);
+      const px = -uy, py = ux;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(end.x - ux * 7 + px * 4.5, end.y - uy * 7 + py * 4.5);
+      ctx.lineTo(end.x, end.y);
+      ctx.lineTo(end.x - ux * 7 - px * 4.5, end.y - uy * 7 - py * 4.5);
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.88)';
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawBisectorsLinesLayer(scene) {
+    const neutralRGB = [165, 180, 200];
+    const shrinkRGB = [244, 63, 94];
+    const growRGB = [56, 189, 248];
+
+    for (let i = 0; i < 3; i++) {
+      if (!state.bisectorOn[i]) continue;
+      const V = pts[i], foot = scene.feet[i];
+      const isHov = state.hover && state.hover.type === 'bisector' && state.hover.index === i;
+      const s = state.showStrain ? dispBisStrain[i] : 0;
+      const intensity = Math.abs(s);
+
+      const strokeColor = intensity > 0.02
+        ? lerpColor(neutralRGB, s < 0 ? shrinkRGB : growRGB, Math.min(1, intensity * 1.15))
+        : (isHov ? '#f1f5f9' : IDENTITY[i].stroke + 'bb');
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(V.x, V.y);
+      ctx.lineTo(foot.x, foot.y);
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = (isHov ? 2.4 : 1.7) + intensity * 1.1;
+      ctx.setLineDash([5, 4]);
+      if (intensity > 0.03) {
+        const rgb = s < 0 ? '244, 63, 94' : '56, 189, 248';
+        ctx.shadowColor = `rgba(${rgb}, ${0.35 + intensity * 0.5})`;
+        ctx.shadowBlur = 10 * intensity;
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Foot marker dot
+      ctx.beginPath();
+      ctx.arc(foot.x, foot.y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fill();
+    }
+
+    // Incenter F dot (clickable to toggle all center angles!)
+    if (scene.activeBisCount >= 2) {
+      const F = scene.F;
+      const isHov = state.hover && state.hover.type === 'incenter';
+      if (isHov) {
+        ctx.beginPath();
+        ctx.arc(F.x, F.y, 11, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.16)';
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(F.x, F.y, isHov ? 5 : 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#0c1017';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#f8fafc';
+      ctx.stroke();
+
+      ctx.save();
+      ctx.font = '600 11px Inter, sans-serif';
+      ctx.lineWidth = 3.2;
+      ctx.strokeStyle = '#0c1017';
+      ctx.strokeText('F', F.x + 8, F.y - 7);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText('F', F.x + 8, F.y - 7);
+      ctx.restore();
+    }
+  }
+
+  function drawSide(s) {
+    const [u1, u2] = SIDE_ENDPOINTS[s];
+    const p1 = pts[u1], p2 = pts[u2];
+    const active = state.sideActive[s];
+    const isHov = state.hover && state.hover.type === 'side' && state.hover.index === s;
+    const st = (active && state.showStrain) ? dispSideStrain[s] : 0;
+    const intensity = Math.abs(st);
+
+    const neutralRGB = [203, 213, 225];
+    const shrinkRGB = [244, 63, 94];
+    const growRGB = [56, 189, 248];
+
+    let strokeColor;
+    if (!active) {
+      strokeColor = isHov ? '#64748b' : '#3a4659';
+    } else if (intensity > 0.02) {
+      strokeColor = lerpColor(neutralRGB, st < 0 ? shrinkRGB : growRGB, Math.min(1, intensity * 1.15));
+    } else if (state.sideExtended[s]) {
+      strokeColor = '#f8fafc';
+    } else {
+      strokeColor = isHov ? '#f1f5f9' : '#cbd5e1';
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = !active ? (isHov ? 2.2 : 1.5) : (isHov ? 3.0 : 2.3) + intensity * 1.4;
+    ctx.lineCap = 'round';
+    if (active && intensity > 0.03) {
+      const rgb = st < 0 ? '244, 63, 94' : '56, 189, 248';
+      ctx.shadowColor = `rgba(${rgb}, ${0.4 + intensity * 0.55})`;
+      ctx.shadowBlur = 12 + 10 * intensity;
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawLengthLabelsLayer(scene) {
+    const shrinkColor = '#fb7185';
+    const growColor = '#38bdf8';
+
+    for (const lbl of scene.lengthLabels) {
+      if (!lbl.visible) continue;
+      const isHov = state.hover && state.hover.type === 'length' &&
+                    state.hover.kind === lbl.kind && state.hover.index === lbl.index;
+
+      const s = state.showStrain
+        ? (lbl.kind === 'side' ? dispSideStrain[lbl.index] : dispBisStrain[lbl.index])
+        : 0;
+      const intensity = Math.abs(s);
+      const cue = intensity > 0.08 ? (s < 0 ? ' ▾' : ' ▴') : '';
+      const txt = lbl.val.toFixed(1) + cue;
+
+      ctx.save();
+      ctx.font = lbl.kind === 'side' ? '600 11.5px Inter, sans-serif' : '500 10.5px Inter, sans-serif';
+      const w = ctx.measureText(txt).width;
+
+      if (isHov) {
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(lbl.x - w / 2 - 5, lbl.y - 9, w + 10, 18, 4);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3.6;
+      ctx.strokeStyle = '#0c1017';
+      ctx.strokeText(txt, lbl.x, lbl.y);
+
+      if (intensity > 0.08) {
+        ctx.fillStyle = s < 0 ? shrinkColor : growColor;
+      } else {
+        ctx.fillStyle = lbl.kind === 'side' ? '#e2e8f0' : '#cbd5e1';
+      }
+      ctx.fillText(txt, lbl.x, lbl.y);
+      ctx.restore();
+    }
+  }
+
+  function drawVertex(idx) {
+    const p = pts[idx];
+    const p1 = pts[(idx + 1) % 3];
+    const p2 = pts[(idx + 2) % 3];
+    const isDrag = state.dragIndex === idx;
+    const isHov = state.hover && state.hover.type === 'vertex' && state.hover.index === idx;
+    const isSelected = state.popover && state.popover.type === 'vertex' && state.popover.index === idx;
+
+    const t1 = Math.atan2(p1.y - p.y, p1.x - p.x);
+    const t2 = Math.atan2(p2.y - p.y, p2.x - p.x);
+    const diff = normAngle(t2 - t1);
+    const outAngle = t1 + diff / 2 + Math.PI;
+    const lx = p.x + Math.cos(outAngle) * 21;
+    const ly = p.y + Math.sin(outAngle) * 21;
+
+    if (isDrag || isHov || isSelected) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, isDrag ? 16 : 13, 0, Math.PI * 2);
+      ctx.fillStyle = IDENTITY[idx].stroke + '2b';
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, isDrag ? 6.5 : 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#0c1017';
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    const hasAngle = state.activeAngles.has(`int:${idx}`) ||
+                     state.activeAngles.has(`half:${idx}:0`) ||
+                     state.activeAngles.has(`half:${idx}:1`);
+    ctx.strokeStyle = (hasAngle || isSelected) ? IDENTITY[idx].stroke : '#64748b';
+    ctx.stroke();
+
+    ctx.save();
+    ctx.font = '600 13px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#0c1017';
+    ctx.strokeText(IDENTITY[idx].name, lx, ly);
+    ctx.fillStyle = (hasAngle || isSelected) ? '#f1f5f9' : '#7c8ba1';
+    ctx.fillText(IDENTITY[idx].name, lx, ly);
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, W, H);
+    if (state.tab !== 'triangles') {
+      requestAnimationFrame(render);
+      return;
+    }
+
+    const scene = buildGeometry(pts, state.pxPerUnit);
+    lastScene = scene;
+    updateStrain(scene);
+
+    // Subtle interior fill
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[1].x, pts[1].y);
+    ctx.lineTo(pts[2].x, pts[2].y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.24)';
+    ctx.fill();
+    ctx.restore();
+
+    drawExtendedSidesLayer();
+    drawParallelTracksLayer();
+    drawExteriorRaysLayer();
+
+    // Draw all angle slots (inactive hints + active bold wedges)
+    for (const slot of scene.slots) {
+      const isAct = state.activeAngles.has(slot.id);
+      const isHov = state.hover && state.hover.type === 'angle' && state.hover.id === slot.id;
+      drawSlotWedge(slot, isAct, isHov);
+    }
+
+    drawBisectorsLinesLayer(scene);
+
+    for (let s = 0; s < 3; s++) drawSide(s);
+    drawLengthLabelsLayer(scene);
+    for (let i = 0; i < 3; i++) drawVertex(i);
+
+    requestAnimationFrame(render);
+  }
+
+  // Non-overlapping Hit-Testing
+  function hitTest(pos) {
+    if (!lastScene) return null;
+
+    // 1. Vertices (top priority for drag & corner menu)
+    let bestV = -1, bestVD = 16;
+    for (let i = 0; i < 3; i++) {
+      const d = dist(pos, pts[i]);
+      if (d <= bestVD) { bestVD = d; bestV = i; }
+    }
+    if (bestV !== -1) return { type: 'vertex', index: bestV };
+
+    // 2. Incenter F dot (when 2+ bisectors active)
+    if (lastScene.activeBisCount >= 2 && dist(pos, lastScene.F) <= 11) {
+      return { type: 'incenter' };
+    }
+
+    // 3. Visible Length Labels (direct click to hide)
+    for (const lbl of lastScene.lengthLabels) {
+      if (!lbl.visible) continue;
+      if (Math.abs(pos.x - lbl.x) <= 22 && Math.abs(pos.y - lbl.y) <= 11) {
+        return { type: 'length', kind: lbl.kind, index: lbl.index };
+      }
+    }
+
+    // 4. All Available Angle Slots (interior, half, center F, foot, parallel/transversal, exterior)
+    let bestSlot = null, bestScore = Infinity;
+    for (const slot of lastScene.slots) {
+      const d = dist(pos, slot.vertex);
+      const r = Math.min(slot.radius, slot.maxR);
+      const minD = slot.innerR + 2;
+      const maxD = r + (state.activeAngles.has(slot.id) ? 26 : 10);
+      if (d < minD || d > maxD) continue;
+
+      const ang = Math.atan2(pos.y - slot.vertex.y, pos.x - slot.vertex.x);
+      if (isAngleInSector(ang, slot.t1, slot.diff, 0.025)) {
+        // Prefer slot whose outer radius is closest to cursor distance (handles staggered radii accurately)
+        const score = Math.abs(d - r * 0.78);
+        if (score < bestScore) { bestScore = score; bestSlot = slot; }
+      }
+    }
+    if (bestSlot) return { type: 'angle', id: bestSlot.id, slot: bestSlot };
+
+    // 5. Triangle Sides (middle section, clear of vertex zones)
+    let bestS = -1, bestSD = 10;
+    for (let s = 0; s < 3; s++) {
+      const [u1, u2] = SIDE_ENDPOINTS[s];
+      const p1 = pts[u1], p2 = pts[u2];
+      if (dist(pos, p1) <= 18 || dist(pos, p2) <= 18) continue;
+      const info = pointToSegInfo(pos, p1, p2);
+      if (info.d < bestSD) { bestSD = info.d; bestS = s; }
+    }
+    if (bestS !== -1) return { type: 'side', index: bestS };
+
+    // 6. Active Bisector Lines (middle section, clear of vertex, F, and foot)
+    let bestB = -1, bestBD = 9;
+    for (let i = 0; i < 3; i++) {
+      if (!state.bisectorOn[i]) continue;
+      const V = pts[i], foot = lastScene.feet[i];
+      if (dist(pos, V) <= 20 || dist(pos, foot) <= 16) continue;
+      if (lastScene.activeBisCount >= 2 && dist(pos, lastScene.F) <= 16) continue;
+      const info = pointToSegInfo(pos, V, foot);
+      if (info.d < bestBD) { bestBD = info.d; bestB = i; }
+    }
+    if (bestB !== -1) return { type: 'bisector', index: bestB };
+
+    return null;
+  }
+
+  // Modular Action Helpers
+  function toggleBisectorAt(i) {
+    const turningOn = !state.bisectorOn[i];
+    state.bisectorOn[i] = turningOn;
+    if (turningOn) {
+      if (state.activeAngles.has(`int:${i}`)) {
+        state.activeAngles.add(`half:${i}:0`);
+        state.activeAngles.add(`half:${i}:1`);
+      }
+      state.bisLengthOn[i] = true;
+    } else {
+      if (state.activeAngles.has(`half:${i}:0`) || state.activeAngles.has(`half:${i}:1`)) {
+        state.activeAngles.add(`int:${i}`);
+      }
+      state.activeAngles.delete(`half:${i}:0`);
+      state.activeAngles.delete(`half:${i}:1`);
+    }
+    syncFooterUI();
+  }
+
+  function toggleParallelAt(i) {
+    state.parallelOn[i] = !state.parallelOn[i];
+    syncFooterUI();
+  }
+
+  function toggleExteriorAt(i) {
+    const turningOn = !state.exteriorOn[i];
+    state.exteriorOn[i] = turningOn;
+    if (turningOn) state.activeAngles.add(`ext:${i}`);
+    else state.activeAngles.delete(`ext:${i}`);
+    syncFooterUI();
+  }
+
+  function toggleAllCenterAngles() {
+    if (!lastScene || lastScene.activeBisCount < 2) return;
+    const ctrSlots = lastScene.slots.filter(s => s.kind === 'center');
+    const allOn = ctrSlots.every(s => state.activeAngles.has(s.id));
+    for (const s of ctrSlots) {
+      if (allOn) state.activeAngles.delete(s.id);
+      else state.activeAngles.add(s.id);
+    }
+    syncFooterUI();
+  }
+
+  function syncFooterUI() {
+    const hasExtras = state.bisectorOn.some(Boolean) ||
+                      state.parallelOn.some(Boolean) ||
+                      state.exteriorOn.some(Boolean) ||
+                      state.sideExtended.some(Boolean);
+    clearExtrasBtn.classList.toggle('hidden', !hasExtras);
+
+    const anyHiddenCore = state.sideActive.some(v => !v) ||
+                          state.sideLengthOn.some(v => !v) ||
+                          [0, 1, 2].some(i => !state.bisectorOn[i] && !state.activeAngles.has(`int:${i}`));
+    showAllBtn.classList.toggle('highlight', anyHiddenCore);
+  }
+
+  // On-Canvas Popover Rendering
+  function closePopover() {
+    state.popover = null;
+    popoverEl.classList.remove('open');
+  }
+
+  function openPopover(type, index, anchorX, anchorY) {
+    state.popover = { type, index, x: anchorX, y: anchorY };
+    renderPopoverContent();
+    popoverEl.classList.add('open');
+
+    // Measure & clamp neatly inside stage bounds so it never clips or covers the corner
+    const pw = popoverEl.offsetWidth;
+    const ph = popoverEl.offsetHeight;
+    let left = anchorX - pw / 2;
+    let top = anchorY - ph - 18;
+    if (top < 10) top = anchorY + 20;
+    left = clamp(left, 10, Math.max(10, W - pw - 10));
+    top = clamp(top, 10, Math.max(10, H - ph - 10));
+
+    popoverEl.style.left = `${left}px`;
+    popoverEl.style.top = `${top}px`;
+  }
+
+  function renderPopoverContent() {
+    if (!state.popover) return;
+    const { type, index } = state.popover;
+    popoverEl.innerHTML = '';
+
+    if (type === 'vertex') {
+      const id = IDENTITY[index];
+      const badge = document.createElement('span');
+      badge.className = 'pop-badge';
+      badge.style.color = id.text;
+      badge.style.borderColor = id.stroke + '66';
+      badge.textContent = id.name;
+      popoverEl.appendChild(badge);
+
+      const addBtn = (label, active, onClick, cls = '') => {
+        const b = document.createElement('button');
+        b.className = `pop-btn ${active ? 'active' : ''} ${cls}`;
+        b.textContent = label;
+        b.addEventListener('click', e => {
+          e.stopPropagation();
+          onClick();
+          renderPopoverContent();
+        });
+        popoverEl.appendChild(b);
+      };
+
+      addBtn('Bisector', state.bisectorOn[index], () => toggleBisectorAt(index));
+      addBtn('Parallel', state.parallelOn[index], () => toggleParallelAt(index));
+      addBtn('Exterior', state.exteriorOn[index], () => toggleExteriorAt(index));
+      if (state.exteriorOn[index]) {
+        addBtn('Flip', false, () => {
+          state.exteriorFlip[index] = state.exteriorFlip[index] === 0 ? 1 : 0;
+        }, 'subtle');
+      }
+    } else if (type === 'side') {
+      const badge = document.createElement('span');
+      badge.className = 'pop-badge';
+      badge.textContent = SIDE_NAMES[index];
+      popoverEl.appendChild(badge);
+
+      const addBtn = (label, active, onClick) => {
+        const b = document.createElement('button');
+        b.className = `pop-btn ${active ? 'active' : ''}`;
+        b.textContent = label;
+        b.addEventListener('click', e => {
+          e.stopPropagation();
+          onClick();
+          syncFooterUI();
+          renderPopoverContent();
+        });
+        popoverEl.appendChild(b);
+      };
+
+      addBtn('Extend', state.sideExtended[index], () => {
+        state.sideExtended[index] = !state.sideExtended[index];
+      });
+      addBtn('Length', state.sideLengthOn[index], () => {
+        state.sideLengthOn[index] = !state.sideLengthOn[index];
+        if (state.sideLengthOn[index]) state.sideActive[index] = true;
+      });
+      addBtn('Mute', !state.sideActive[index], () => {
+        state.sideActive[index] = !state.sideActive[index];
+      });
+    } else if (type === 'bisector') {
+      const badge = document.createElement('span');
+      badge.className = 'pop-badge';
+      badge.style.color = IDENTITY[index].text;
+      badge.textContent = `${IDENTITY[index].name} Bis`;
+      popoverEl.appendChild(badge);
+
+      const bLen = document.createElement('button');
+      bLen.className = `pop-btn ${state.bisLengthOn[index] ? 'active' : ''}`;
+      bLen.textContent = 'Length';
+      bLen.addEventListener('click', e => {
+        e.stopPropagation();
+        state.bisLengthOn[index] = !state.bisLengthOn[index];
+        renderPopoverContent();
+      });
+      popoverEl.appendChild(bLen);
+
+      const bRem = document.createElement('button');
+      bRem.className = 'pop-btn danger';
+      bRem.textContent = 'Remove';
+      bRem.addEventListener('click', e => {
+        e.stopPropagation();
+        toggleBisectorAt(index);
+        closePopover();
+      });
+      popoverEl.appendChild(bRem);
+    }
+  }
+
+  // Pointer Interaction (smooth Drag vs Single-Click vs Double-Click)
+  function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  canvas.addEventListener('pointerdown', e => {
+    if (state.tab !== 'triangles') return;
+    const pos = getPos(e);
+    const hit = hitTest(pos);
+    pointerDownPos = pos;
+    pointerDownHit = hit;
+    didDrag = false;
+
+    if (hit && hit.type === 'vertex') {
+      canvas.setPointerCapture(e.pointerId);
+    }
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    if (state.tab !== 'triangles') return;
+    const pos = getPos(e);
+
+    if (pointerDownHit && pointerDownHit.type === 'vertex' && pointerDownPos) {
+      if (!didDrag && dist(pos, pointerDownPos) > 5) {
+        didDrag = true;
+        state.dragIndex = pointerDownHit.index;
+        closePopover();
+        canvas.style.cursor = 'grabbing';
+      }
+      if (didDrag && state.dragIndex !== -1) {
+        const padX = Math.min(28, W * 0.1);
+        const padY = Math.min(28, H * 0.1);
+        pts[state.dragIndex].x = clamp(pos.x, padX, W - padX);
+        pts[state.dragIndex].y = clamp(pos.y, padY, H - padY);
+      }
+      return;
+    }
+
+    const hit = hitTest(pos);
+    state.hover = hit;
+    if (!hit) canvas.style.cursor = 'default';
+    else if (hit.type === 'vertex') canvas.style.cursor = 'grab';
+    else canvas.style.cursor = 'pointer';
+  });
+
+  function finishPointer(e) {
+    if (didDrag) {
+      didDrag = false;
+      state.dragIndex = -1;
+      pointerDownPos = null;
+      pointerDownHit = null;
+      canvas.style.cursor = 'grab';
+      return;
+    }
+
+    const pos = getPos(e);
+    const hit = pointerDownHit;
+    const isClick = pointerDownPos && dist(pos, pointerDownPos) <= 6;
+    pointerDownPos = null;
+    pointerDownHit = null;
+    if (!isClick) return;
+
+    // Close info card on canvas interaction
+    if (state.infoOpen) {
+      state.infoOpen = false;
+      infoCard.classList.remove('open');
+      infoBtn.classList.remove('active');
+    }
+
+    if (!hit) {
+      closePopover();
+      return;
+    }
+
+    const now = performance.now();
+
+    if (hit.type === 'vertex') {
+      const key = `v:${hit.index}`;
+      if (lastClick.key === key && now - lastClick.time < 320) {
+        // Double-click corner -> quick-toggle bisector!
+        lastClick = { key: null, time: 0 };
+        closePopover();
+        toggleBisectorAt(hit.index);
+      } else {
+        lastClick = { key, time: now };
+        if (state.popover && state.popover.type === 'vertex' && state.popover.index === hit.index) {
+          closePopover();
+        } else {
+          openPopover('vertex', hit.index, pts[hit.index].x, pts[hit.index].y);
+        }
+      }
+    } else if (hit.type === 'incenter') {
+      closePopover();
+      toggleAllCenterAngles();
+    } else if (hit.type === 'length') {
+      closePopover();
+      if (hit.kind === 'side') state.sideLengthOn[hit.index] = false;
+      else state.bisLengthOn[hit.index] = false;
+      syncFooterUI();
+    } else if (hit.type === 'angle') {
+      closePopover();
+      const slot = hit.slot;
+      const vIdx = slot.vertexIndex;
+      const dblKey = vIdx >= 0 ? `angV:${vIdx}` : null;
+
+      if (dblKey && lastClick.key === dblKey && now - lastClick.time < 320) {
+        // Double-click corner angle -> quick-toggle bisector & keep angle visible!
+        lastClick = { key: null, time: 0 };
+        if (state.bisectorOn[vIdx]) {
+          state.activeAngles.add(`int:${vIdx}`);
+          toggleBisectorAt(vIdx);
+        } else {
+          state.activeAngles.add(`int:${vIdx}`);
+          toggleBisectorAt(vIdx);
+        }
+      } else {
+        lastClick = { key: dblKey, time: now };
+        if (state.activeAngles.has(slot.id)) state.activeAngles.delete(slot.id);
+        else state.activeAngles.add(slot.id);
+        syncFooterUI();
+      }
+    } else if (hit.type === 'side') {
+      const [u1, u2] = SIDE_ENDPOINTS[hit.index];
+      const mx = (pts[u1].x + pts[u2].x) / 2;
+      const my = (pts[u1].y + pts[u2].y) / 2;
+      if (state.popover && state.popover.type === 'side' && state.popover.index === hit.index) {
+        closePopover();
+      } else {
+        openPopover('side', hit.index, mx, my);
+      }
+    } else if (hit.type === 'bisector') {
+      if (state.popover && state.popover.type === 'bisector' && state.popover.index === hit.index) {
+        closePopover();
+      } else {
+        openPopover('bisector', hit.index, pos.x, pos.y);
+      }
+    }
+  }
+
+  canvas.addEventListener('pointerup', finishPointer);
+  canvas.addEventListener('pointercancel', () => {
+    didDrag = false;
+    state.dragIndex = -1;
+    pointerDownPos = null;
+    pointerDownHit = null;
+  });
+  canvas.addEventListener('pointerleave', () => {
+    if (state.dragIndex === -1) state.hover = null;
+  });
+
+  // Manual Inputs Drawer
+  function renderInputFields() {
+    const schema = INPUT_SCHEMAS[state.inputMode];
+    inputFields.innerHTML = '';
+    inputError.textContent = '';
+
+    for (const f of schema) {
+      const row = document.createElement('div');
+      row.className = 'field';
+      row.innerHTML = `
+        <label for="inp_${f.key}">${f.label}</label>
+        <div class="field-input-wrap">
+          <input id="inp_${f.key}" data-key="${f.key}" type="number" step="any" min="0.1" />
+          ${f.unit ? `<span class="field-unit">${f.unit}</span>` : ''}
+        </div>
+      `;
+      inputFields.appendChild(row);
+    }
+    populateDrawerFromCurrent();
+  }
+
+  function populateDrawerFromCurrent() {
+    const g = buildGeometry(pts, state.pxPerUnit);
+    const map = {
+      a: g.sidesUnits[0].toFixed(1),
+      b: g.sidesUnits[1].toFixed(1),
+      c: g.sidesUnits[2].toFixed(1),
+      A: g.degs[0].toFixed(1),
+      B: g.degs[1].toFixed(1),
+      C: g.degs[2].toFixed(1)
+    };
+    inputFields.querySelectorAll('input').forEach(inp => {
+      inp.value = map[inp.dataset.key] || '';
+    });
+  }
+
+  function solveAndApplyInputs(isolateOnly) {
+    inputError.textContent = '';
+    const vals = {};
+    let invalid = false;
+    inputFields.querySelectorAll('input').forEach(inp => {
+      const v = parseFloat(inp.value);
+      if (!Number.isFinite(v) || v <= 0) invalid = true;
+      vals[inp.dataset.key] = v;
+    });
+    if (invalid) {
+      inputError.textContent = 'Enter positive numbers for all fields.';
+      return;
+    }
+
+    let a, b, c, radB;
+    const toRad = d => d * Math.PI / 180;
+
+    if (state.inputMode === 'SSS') {
+      ({ a, b, c } = vals);
+      if (a + b <= c + 1e-4 || a + c <= b + 1e-4 || b + c <= a + 1e-4) {
+        inputError.textContent = 'Two sides must sum to more than the third.';
+        return;
+      }
+      radB = Math.acos(clamp((a*a + c*c - b*b) / (2*a*c), -1, 1));
+    } else if (state.inputMode === 'SAS') {
+      ({ c, b } = vals);
+      if (vals.A >= 179.5) { inputError.textContent = 'Angle A must be under 180°.'; return; }
+      const radA = toRad(vals.A);
+      a = Math.sqrt(Math.max(1e-6, b*b + c*c - 2*b*c*Math.cos(radA)));
+      radB = Math.acos(clamp((a*a + c*c - b*b) / (2*a*c), -1, 1));
+    } else if (state.inputMode === 'ASA') {
+      a = vals.a;
+      if (vals.B + vals.C >= 179.5) { inputError.textContent = 'Angles B + C must be under 180°.'; return; }
+      const radA = toRad(180 - vals.B - vals.C);
+      radB = toRad(vals.B);
+      const radC = toRad(vals.C);
+      c = a * Math.sin(radC) / Math.sin(radA);
+    } else if (state.inputMode === 'AAS') {
+      a = vals.a;
+      if (vals.A + vals.B >= 179.5) { inputError.textContent = 'Angles A + B must be under 180°.'; return; }
+      const radA = toRad(vals.A);
+      radB = toRad(vals.B);
+      const radC = toRad(180 - vals.A - vals.B);
+      c = a * Math.sin(radC) / Math.sin(radA);
+    }
+
+    const rawB = { x: 0, y: 0 };
+    const rawC = { x: a, y: 0 };
+    const rawA = { x: c * Math.cos(radB), y: -c * Math.sin(radB) };
+
+    const minX = Math.min(rawA.x, rawB.x, rawC.x);
+    const maxX = Math.max(rawA.x, rawB.x, rawC.x);
+    const minY = Math.min(rawA.y, rawB.y, rawC.y);
+    const maxY = Math.max(rawA.y, rawB.y, rawC.y);
+    const bw = Math.max(maxX - minX, 1e-4);
+    const bh = Math.max(maxY - minY, 1e-4);
+
+    const availW = Math.max(100, W - 120);
+    const availH = Math.max(100, H - 104);
+    const scale = Math.min(availW / bw, availH / bh);
+
+    state.pxPerUnit = scale;
+    const ox = W / 2 - ((minX + maxX) / 2) * scale;
+    const oy = H / 2 - ((minY + maxY) / 2) * scale;
+
+    pts = [
+      { x: ox + rawA.x * scale, y: oy + rawA.y * scale },
+      { x: ox + rawB.x * scale, y: oy + rawB.y * scale },
+      { x: ox + rawC.x * scale, y: oy + rawC.y * scale }
+    ];
+
+    closePopover();
+
+    if (isolateOnly) {
+      state.bisectorOn = [false, false, false];
+      state.parallelOn = [false, false, false];
+      state.exteriorOn = [false, false, false];
+      state.sideExtended = [false, false, false];
+      state.activeAngles.clear();
+
+      if (state.inputMode === 'SSS') {
+        state.sideActive = [true, true, true];
+        state.sideLengthOn = [true, true, true];
+      } else if (state.inputMode === 'SAS') {
+        state.sideActive = [false, true, true];
+        state.sideLengthOn = [false, true, true];
+        state.activeAngles.add('int:0');
+      } else if (state.inputMode === 'ASA') {
+        state.sideActive = [true, false, false];
+        state.sideLengthOn = [true, false, false];
+        state.activeAngles.add('int:1');
+        state.activeAngles.add('int:2');
+      } else if (state.inputMode === 'AAS') {
+        state.sideActive = [true, false, false];
+        state.sideLengthOn = [true, false, false];
+        state.activeAngles.add('int:0');
+        state.activeAngles.add('int:1');
+      }
+      syncFooterUI();
+    }
+
+    dispAngleStrain.clear();
+    dispSideStrain = [0, 0, 0];
+    dispBisStrain = [0, 0, 0];
+    snapshotBaseline(true);
+  }
+
+  // UI Wiring
+  document.querySelectorAll('.tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.tab = btn.dataset.tab;
+      const isTri = state.tab === 'triangles';
+      placeholderView.classList.toggle('visible', !isTri);
+      triangleFooter.style.display = isTri ? 'flex' : 'none';
+      triangleTopActions.style.display = isTri ? 'flex' : 'none';
+      if (!isTri) {
+        closePopover();
+        inputDrawer.classList.remove('open');
+        toggleDrawerBtn.classList.remove('active');
+        state.drawerOpen = false;
+        infoCard.classList.remove('open');
+        infoBtn.classList.remove('active');
+        state.infoOpen = false;
+        strainKey.classList.remove('show');
+      }
+    });
+  });
+
+  document.getElementById('toggleStrain').addEventListener('click', e => {
+    state.showStrain = !state.showStrain;
+    e.currentTarget.classList.toggle('active', state.showStrain);
+  });
+
+  showAllBtn.addEventListener('click', () => {
+    closePopover();
+    state.sideActive = [true, true, true];
+    state.sideLengthOn = [true, true, true];
+    state.bisLengthOn = [true, true, true];
+    for (let i = 0; i < 3; i++) {
+      if (state.bisectorOn[i]) {
+        state.activeAngles.add(`half:${i}:0`);
+        state.activeAngles.add(`half:${i}:1`);
+      } else {
+        state.activeAngles.add(`int:${i}`);
+      }
+    }
+    syncFooterUI();
+  });
+
+  clearExtrasBtn.addEventListener('click', () => {
+    closePopover();
+    state.bisectorOn = [false, false, false];
+    state.parallelOn = [false, false, false];
+    state.exteriorOn = [false, false, false];
+    state.sideExtended = [false, false, false];
+    state.activeAngles = new Set(['int:0', 'int:1', 'int:2']);
+    syncFooterUI();
+  });
+
+  toggleDrawerBtn.addEventListener('click', () => {
+    state.drawerOpen = !state.drawerOpen;
+    inputDrawer.classList.toggle('open', state.drawerOpen);
+    toggleDrawerBtn.classList.toggle('active', state.drawerOpen);
+    if (state.drawerOpen) populateDrawerFromCurrent();
+  });
+
+  infoBtn.addEventListener('click', () => {
+    state.infoOpen = !state.infoOpen;
+    infoCard.classList.toggle('open', state.infoOpen);
+    infoBtn.classList.toggle('active', state.infoOpen);
+  });
+
+  document.querySelectorAll('[data-imode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-imode]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.inputMode = btn.dataset.imode;
+      renderInputFields();
+    });
+  });
+
+  document.getElementById('applyInputsBtn').addEventListener('click', () => solveAndApplyInputs(false));
+  document.getElementById('isolateGivenBtn').addEventListener('click', () => solveAndApplyInputs(true));
+  baselineBtn.addEventListener('click', () => snapshotBaseline(true));
+
+  document.getElementById('resetBtn').addEventListener('click', () => {
+    closePopover();
+    state.bisectorOn = [false, false, false];
+    state.parallelOn = [false, false, false];
+    state.exteriorOn = [false, false, false];
+    state.exteriorFlip = [0, 0, 0];
+    state.sideActive = [true, true, true];
+    state.sideExtended = [false, false, false];
+    state.sideLengthOn = [true, true, true];
+    state.bisLengthOn = [true, true, true];
+    state.activeAngles = new Set(['int:0', 'int:1', 'int:2']);
+    syncFooterUI();
+    setDefaultIsosceles();
+  });
+
+  renderInputFields();
+  syncFooterUI();
+  const ro = new ResizeObserver(resize);
+  ro.observe(stage);
+  resize();
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
